@@ -18,6 +18,7 @@ TEST_CASE("resource path policy classifies and normalizes resource paths")
     CHECK(classify_resource("photo.JpEg") == ResourceKind::image);
     CHECK(classify_resource("share/audio/chime.OGG") == ResourceKind::audio);
     CHECK(classify_resource("font.otf") == ResourceKind::font);
+    CHECK(classify_resource("NotoSansCJK-Regular.ttc") == ResourceKind::font);
     CHECK(classify_resource("dir.with.dot/file") == ResourceKind::none);
     CHECK(classify_resource("file.") == ResourceKind::none);
 

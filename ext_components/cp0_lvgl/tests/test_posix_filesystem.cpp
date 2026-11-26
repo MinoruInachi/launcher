@@ -113,6 +113,32 @@ TEST_CASE("cp0_posix_filesystem listing, encoding, reading and API dispatch")
     invoke({"ReadFile", file_path, "184467440737095516160"}, code, data);
     CHECK(code == -1);
 
+    const std::string written = std::string(directory) + "/written.txt";
+    const std::string utf8_text = "\xE3\x83\xA1\xE3\x83\xA2\nline2\n";
+    invoke({"WriteFile", written, utf8_text}, code, data);
+    CHECK(code == 0);
+    invoke({"ReadFile", written, "1024"}, code, data);
+    CHECK((code == 0 && data == utf8_text));
+    invoke({"WriteFile", written, "short"}, code, data);
+    CHECK(code == 0);
+    invoke({"ReadFile", written, "1024"}, code, data);
+    CHECK((code == 0 && data == "short"));
+    CHECK(access((written + ".tmp").c_str(), F_OK) != 0);
+    invoke({"WriteFile", written, ""}, code, data);
+    CHECK(code == 0);
+    invoke({"ReadFile", written}, code, data);
+    CHECK((code == 0 && data.empty()));
+    invoke({"WriteFile", written}, code, data);
+    CHECK(code == -1);
+    invoke({"WriteFile", "", "x"}, code, data);
+    CHECK(code == -1);
+    invoke({"WriteFile", written, std::string(1024 * 1024 + 1, 'x')}, code, data);
+    CHECK(code == -EFBIG);
+    const std::string unwritable = std::string(directory) + "/missing-dir/file.txt";
+    invoke({"WriteFile", unwritable, "x"}, code, data);
+    CHECK((code < 0 && access(unwritable.c_str(), F_OK) != 0));
+    CHECK(unlink(written.c_str()) == 0);
+
     const std::string ensured = std::string(directory) + "/ensured";
     invoke({"EnsureDirForUser", ensured}, code, data);
     CHECK(code == 0);

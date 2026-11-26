@@ -28,6 +28,9 @@ TEST_CASE("builtin app display order")
     CHECK(launcher_builtin_app_display_order("IP_PANEL") == 6);
     // Existing images may use the hardware-prefixed SubG desktop name.
     CHECK(launcher_builtin_app_display_order("Cap-CC1101-SubG-Chat") == 23);
+    // The built-in Memo page sorts after the product app set.
+    CHECK(launcher_builtin_app_display_order("Memo") == 24);
+    CHECK(launcher_builtin_desktop_app_is_managed("Memo"));
     CHECK(launcher_builtin_app_display_order("Vim") == -1);
 }
 
