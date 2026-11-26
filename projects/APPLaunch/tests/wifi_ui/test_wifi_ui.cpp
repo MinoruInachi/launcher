@@ -15,6 +15,8 @@ extern "C" void cp0_keyboard_set_lvgl_keypad_intercept(int value) { intercept = 
 extern "C" int cp0_keyboard_get_lvgl_keypad_intercept() { return intercept; }
 extern "C" void cp0_keyboard_set_input_context(cp0_keyboard_input_context_t value) { input_context = value; }
 extern "C" cp0_keyboard_input_context_t cp0_keyboard_get_input_context() { return input_context; }
+extern "C" void cp0_ime_push_suppress() {}
+extern "C" void cp0_ime_pop_suppress() {}
 
 extern "C" int cp0_wifi_status_read(cp0_wifi_status_t *status)
 {
