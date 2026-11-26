@@ -90,7 +90,7 @@ done < <(find "$lvgl/src" -type f -name '*.c' ! -name lv_sdl_keyboard.c -print0)
 compile "$test_dir/platform_stubs.cpp" "$build_dir/platform_stubs.o"
 objects+=("$build_dir/platform_stubs.o")
 
-for name in cp0_keyboard_queue cp0_keyboard_text cp0_esc_state; do
+for name in cp0_keyboard_queue cp0_keyboard_text cp0_esc_state cp0_ime_stub; do
     object="$build_dir/cp0/$name.o"
     objects+=("$object")
     compile "$component/src/$name.c" "$object"
