@@ -218,9 +218,10 @@ void UISTPage::control_code(uint8_t code)
     switch (code) {
     case '\t': put_tab(); break;
     case '\b':
-        cursor_.x = std::max(0, cursor_.x - 1);
-        if (cursor_.x > 0 && screen_[cursor_.y][cursor_.x].continuation)
-            --cursor_.x;
+        // One column, as in xterm/st: shells count columns and send two
+        // BS for a wide character, so skipping its continuation cell here
+        // erased two characters on screen for every one deleted.
+        cursor_.x = std::max(0, std::min(cursor_.x, term_cols_ - 1) - 1);
         break;
     case '\r': cursor_.x = 0; break;
     case '\n':
