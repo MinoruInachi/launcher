@@ -5,6 +5,14 @@
 # Installs fcitx5 + a Japanese engine on a CardputerZero and starts it as a
 # systemd user service next to APPLaunch.
 #
+# The service runs ONE fcitx5 for the user session, shared with a desktop
+# session on the same machine (Raspberry Pi OS desktop, labwc / X11):
+#   - started first, it serves APPLaunch and is attached to the desktop at
+#     login by fcitx5-cardputer-attach (XDG autostart);
+#   - if the desktop's own fcitx5 (im-config) runs first, APPLaunch uses that
+#     one and the service stands by until it exits.
+# An existing ~/.config/fcitx5/profile is kept; the engine is only added.
+#
 # APPLaunch runs as a user service of the UID 1000 account. That account is
 # created as "pi" by pi-gen and renamed by LaunchWizard / Raspberry Pi Imager,
 # so its name differs per device. Run this script either
@@ -70,13 +78,33 @@ if [ ! -S "$runtime_dir/bus" ]; then
     exit 1
 fi
 
-echo "==> Writing $home/.config/fcitx5/profile (keyboard-us + $engine)"
+lib_dir="$home/.local/lib/cardputer-ime"
 as_user systemctl --user stop "$unit" 2>/dev/null || true
-as_user mkdir -p "$home/.config/fcitx5" "$home/.config/systemd/user"
-if [ -f "$home/.config/fcitx5/profile" ]; then
-    as_user cp "$home/.config/fcitx5/profile" "$home/.config/fcitx5/profile.bak"
-fi
-as_user sh -c 'cat > "$1"' sh "$home/.config/fcitx5/profile" <<EOF
+as_user mkdir -p "$home/.config/fcitx5" "$home/.config/systemd/user" \
+    "$home/.config/autostart" "$lib_dir"
+
+name_owned()
+{
+    as_user busctl --user call org.freedesktop.DBus /org/freedesktop/DBus \
+        org.freedesktop.DBus NameHasOwner s org.fcitx.Fcitx5 2>/dev/null | grep -q true
+}
+
+profile="$home/.config/fcitx5/profile"
+if [ -f "$profile" ] && grep -qx "Name=$engine" "$profile"; then
+    echo "==> $profile already lists $engine; keeping it"
+elif name_owned; then
+    # fcitx5 rewrites the profile when it exits, so an edit now would be lost.
+    echo "!!  Another fcitx5 (the desktop's) is running: not editing $profile."
+    echo "!!  Add \"$engine\" with fcitx5-configtool, or log out of the desktop and run this again."
+elif [ -f "$profile" ]; then
+    echo "==> Adding $engine to $profile (backup: profile.bak)"
+    as_user cp "$profile" "$profile.bak"
+    items=$(grep -c '^\[Groups/0/Items/[0-9]*\]$' "$profile" || true)
+    as_user sh -c 'printf "\n[Groups/0/Items/%s]\nName=%s\nLayout=\n" "$2" "$3" >> "$1"' \
+        sh "$profile" "${items:-0}" "$engine"
+else
+    echo "==> Writing $profile (keyboard-us + $engine)"
+    as_user sh -c 'cat > "$1"' sh "$profile" <<EOF
 [Groups/0]
 Name=Default
 Default Layout=us
@@ -93,10 +121,16 @@ Layout=
 [GroupOrder]
 0=Default
 EOF
+fi
 
-echo "==> Installing $unit"
+echo "==> Installing $unit, its helpers and the desktop autostart entry"
 # Read by the calling shell, so it also works when the script lives in /root.
+for helper in fcitx5-cardputer-run fcitx5-cardputer-attach; do
+    as_user sh -c 'cat > "$1" && chmod 0755 "$1"' sh "$lib_dir/$helper" < "$here/$helper"
+done
 as_user sh -c 'cat > "$1"' sh "$home/.config/systemd/user/$unit" < "$here/$unit"
+as_user sh -c 'cat > "$1"' sh "$home/.config/autostart/fcitx5-cardputer-attach.desktop" \
+    < "$here/fcitx5-cardputer-attach.desktop"
 as_user systemctl --user daemon-reload
 as_user systemctl --user enable "$unit"
 as_user systemctl --user restart "$unit"
@@ -107,7 +141,13 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
         echo "ok"
         echo "==> Restarting APPLaunch"
         as_user systemctl --user restart APPLaunch.service || true
+        service_pid=$(as_user systemctl --user show -p MainPID --value "$unit" 2>/dev/null || true)
+        owner_pid=$(as_user busctl --user status org.fcitx.Fcitx5 2>/dev/null | sed -n 's/^PID=//p')
+        if [ -n "$owner_pid" ] && [ "$owner_pid" != "$service_pid" ]; then
+            echo "==> The desktop's own fcitx5 serves this session; $unit stands by."
+        fi
         echo "Done. In a text field press Ctrl+Space to switch to Japanese."
+        echo "A desktop session that is already running is attached at its next login."
         exit 0
     fi
     printf '.'

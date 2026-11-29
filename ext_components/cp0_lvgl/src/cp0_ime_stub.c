@@ -8,6 +8,7 @@
  * can call cp0_ime_* unconditionally. */
 
 #include "cp0_ime.h"
+#include "cp0_ime_internal.h"
 
 #if !defined(CP0_LVGL_IME_FCITX5) || !CP0_LVGL_IME_FCITX5
 
@@ -21,5 +22,7 @@ int cp0_ime_filter_key(const struct key_item *item)
 void cp0_ime_push_suppress(void) {}
 void cp0_ime_pop_suppress(void) {}
 cp0_ime_state_t cp0_ime_get_state(void) { return CP0_IME_STATE_UNAVAILABLE; }
+void cp0_ime_apply_enabled(int enabled) { (void)enabled; }
+int cp0_ime_supported(void) { return 0; }
 
 #endif

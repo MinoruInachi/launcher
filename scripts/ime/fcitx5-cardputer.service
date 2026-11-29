@@ -1,20 +1,22 @@
 # SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
 # SPDX-License-Identifier: MIT
 #
-# fcitx5 for CardputerZero (systemd user unit of the UID 1000 account that
-# runs APPLaunch; its name is chosen at first-boot setup).
-# There is no X11/Wayland session on the device, so every display-related
-# addon is disabled; APPLaunch talks to fcitx5 over the D-Bus session bus and
-# draws the candidate panel itself.
+# Shared fcitx5 for APPLaunch / cp0_lvgl apps (systemd user unit of the UID
+# 1000 account that runs APPLaunch; its name is chosen at first-boot setup).
+#
+# One fcitx5 serves the whole user session bus. With no desktop session it
+# runs headless and APPLaunch draws the candidate panel itself. On a machine
+# that also runs a desktop it coexists with it (see fcitx5-cardputer-run and
+# fcitx5-cardputer-attach): whichever fcitx5 starts first serves both.
 
 [Unit]
-Description=Fcitx5 input method for APPLaunch (no display server)
+Description=Shared fcitx5 input method for APPLaunch and the desktop
 Before=APPLaunch.service
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/fcitx5 --disable=xcb,wayland,waylandim,xim,classicui,kimpanel,ibusfrontend,fcitx4frontend,notificationitem,notifications,clipboard,virtualkeyboard
-Restart=on-failure
+ExecStart=%h/.local/lib/cardputer-ime/fcitx5-cardputer-run
+Restart=always
 RestartSec=2
 
 [Install]

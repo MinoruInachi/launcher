@@ -6,7 +6,6 @@
 
 #include "memo_model.hpp"
 
-#include "../keyboard_text_input.hpp"
 #include "input_keys.h"
 #include "keyboard_input.h"
 
@@ -74,18 +73,6 @@ bool is_space(char character)
 uint32_t navigation_key(const key_item *item)
 {
     return item->semantic_key ? item->semantic_key : item->key_code;
-}
-
-bool fn_arrow(const key_item *item, EditorAction &action)
-{
-    if ((item->mods & KBD_MOD_FN) == 0) return false;
-    switch (item->key_code) {
-    case KEY_F: action = EditorAction::UP; return true;
-    case KEY_X: action = EditorAction::DOWN; return true;
-    case KEY_Z: action = EditorAction::LEFT; return true;
-    case KEY_C: action = EditorAction::RIGHT; return true;
-    default: return false;
-    }
 }
 
 } // namespace
@@ -246,35 +233,6 @@ ListAction list_action(const key_item *item)
     case KEY_ESC: return ListAction::EXIT;
     default: return ListAction::NONE;
     }
-}
-
-EditorAction editor_action(const key_item *item)
-{
-    if (!item || item->key_state == KBD_KEY_RELEASED) return EditorAction::NONE;
-    const bool repeat = item->key_state == KBD_KEY_REPEATED;
-    EditorAction arrow = EditorAction::NONE;
-    if (fn_arrow(item, arrow)) return arrow;
-    switch (item->key_code) {
-    case KEY_ESC: return repeat ? EditorAction::NONE : EditorAction::CLOSE;
-    case KEY_TAB: return repeat ? EditorAction::NONE : EditorAction::SAVE;
-    case KEY_ENTER:
-    case KEY_KPENTER: return EditorAction::NEWLINE;
-    case KEY_BACKSPACE: return EditorAction::BACKSPACE;
-    case KEY_DELETE: return EditorAction::DELETE_FORWARD;
-    case KEY_LEFT: return EditorAction::LEFT;
-    case KEY_RIGHT: return EditorAction::RIGHT;
-    case KEY_UP: return EditorAction::UP;
-    case KEY_DOWN: return EditorAction::DOWN;
-    default: break;
-    }
-    if (item->mods & (KBD_MOD_CTRL | KBD_MOD_ALT | KBD_MOD_LOGO)) {
-        if ((item->mods & KBD_MOD_CTRL) && item->key_code == KEY_S && !repeat)
-            return EditorAction::SAVE;
-        return EditorAction::NONE;
-    }
-    return launcher_ui::text_input::key_text(item->key_code, item).empty()
-               ? EditorAction::NONE
-               : EditorAction::INSERT_TEXT;
 }
 
 void MemoListModel::set_files(std::vector<std::string> files)

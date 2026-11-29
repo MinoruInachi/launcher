@@ -46,6 +46,23 @@ void cp0_ime_pop_suppress(void);
 
 cp0_ime_state_t cp0_ime_get_state(void);
 
+/* User setting "Japanese input" (Settings -> Keyboard), shared by every app
+ * through the config key below (1 = on, 0 = off; missing means on). Apps read
+ * it once at start-up; the environment variable CP0_IME=0 still forces off. */
+#define CP0_IME_CONFIG_KEY "ime_enabled"
+
+/* Non-zero when the user setting allows the IME in this process. Independent
+ * of whether fcitx5 is running (see cp0_ime_get_state for that). */
+int cp0_ime_get_enabled(void);
+
+/* Applies the setting immediately and stores it through the config service
+ * (cp0_signal_config_api SetInt + Save). Returns 0 when it was stored, -1 when
+ * it only changed this process (no config service, or the save failed). */
+int cp0_ime_set_enabled(int enabled);
+
+/* Non-zero when this build contains the fcitx5 bridge. */
+int cp0_ime_supported(void);
+
 #ifdef __cplusplus
 }
 #endif
