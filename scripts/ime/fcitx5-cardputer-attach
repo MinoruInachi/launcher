@@ -1,0 +1,53 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
+# SPDX-License-Identifier: MIT
+#
+# Runs at desktop login (XDG autostart: fcitx5-cardputer-attach.desktop).
+#
+# When fcitx5-cardputer.service already runs the shared fcitx5, the desktop's
+# own `fcitx5 -d` (im-config) cannot start: the bus name is taken. Connect the
+# shared instance to this desktop instead, so desktop apps get the Wayland
+# input method, XIM and the candidate window. If the desktop's own fcitx5 won
+# the race, it serves both and there is nothing to do.
+
+set -u
+
+name=org.fcitx.Fcitx5
+unit=fcitx5-cardputer.service
+wait_seconds=${CARDPUTER_IME_ATTACH_WAIT:-20}
+
+owner_pid=
+i=0
+while [ "$i" -lt "$wait_seconds" ]; do
+    owner_pid=$(busctl --user status "$name" 2>/dev/null | sed -n 's/^PID=//p' | head -n1)
+    [ -n "$owner_pid" ] && break
+    i=$((i + 1))
+    sleep 1
+done
+if [ -z "$owner_pid" ]; then
+    echo "fcitx5-cardputer-attach: no fcitx5 on the session bus" >&2
+    exit 0
+fi
+
+service_pid=${CARDPUTER_IME_SERVICE_PID:-$(systemctl --user show -p MainPID --value "$unit" 2>/dev/null)}
+if [ "$owner_pid" != "$service_pid" ]; then
+    echo "fcitx5-cardputer-attach: the desktop's own fcitx5 ($owner_pid) serves this session"
+    exit 0
+fi
+
+controller()
+{
+    busctl --user call "$name" /controller org.fcitx.Fcitx.Controller1 "$@"
+}
+
+attached=0
+if [ -n "${WAYLAND_DISPLAY:-}" ] && controller OpenWaylandConnection s "$WAYLAND_DISPLAY"; then
+    echo "fcitx5-cardputer-attach: attached Wayland display $WAYLAND_DISPLAY"
+    attached=1
+fi
+if [ -n "${DISPLAY:-}" ] && controller OpenX11Connection s "$DISPLAY"; then
+    echo "fcitx5-cardputer-attach: attached X11 display $DISPLAY"
+    attached=1
+fi
+[ "$attached" -eq 1 ] || echo "fcitx5-cardputer-attach: no display to attach" >&2
+exit 0

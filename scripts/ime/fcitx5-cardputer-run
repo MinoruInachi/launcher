@@ -1,0 +1,38 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
+# SPDX-License-Identifier: MIT
+#
+# ExecStart of fcitx5-cardputer.service: one fcitx5 per user session bus,
+# shared by APPLaunch (and other cp0_lvgl apps) and a desktop session.
+#
+# - Nothing owns org.fcitx.Fcitx5: start the shared fcitx5. No addon is
+#   disabled: without a display the X11/Wayland addons stay idle, and
+#   fcitx5-cardputer-attach connects them when a desktop session logs in.
+#   --keep keeps it running when that desktop logs out again.
+# - Another fcitx5 owns the name (the desktop's own, started by im-config or
+#   an autostart entry): APPLaunch simply uses that one, and this service
+#   stands by until it exits, then takes over. The two never fight over the
+#   bus name.
+
+set -u
+
+name=org.fcitx.Fcitx5
+fcitx5=${CARDPUTER_IME_FCITX5:-/usr/bin/fcitx5}
+poll=${CARDPUTER_IME_POLL_SECONDS:-5}
+
+owned()
+{
+    # NameHasOwner never starts a D-Bus activatable service.
+    busctl --user call org.freedesktop.DBus /org/freedesktop/DBus \
+        org.freedesktop.DBus NameHasOwner s "$name" 2>/dev/null | grep -q true
+}
+
+if owned; then
+    echo "another fcitx5 serves this session (desktop); standing by"
+    while owned; do
+        sleep "$poll"
+    done
+    echo "the other fcitx5 exited; starting the shared instance"
+fi
+
+exec "$fcitx5" --keep

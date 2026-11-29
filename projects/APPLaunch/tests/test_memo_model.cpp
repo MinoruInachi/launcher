@@ -115,30 +115,6 @@ void test_list_actions()
     assert(memo::list_action(nullptr) == memo::ListAction::NONE);
 }
 
-void test_editor_actions()
-{
-    auto check = [](key_item item, memo::EditorAction expected) {
-        assert(memo::editor_action(&item) == expected);
-    };
-    check(key(KEY_A, KBD_KEY_PRESSED, "a"), memo::EditorAction::INSERT_TEXT);
-    check(key(KEY_A, KBD_KEY_REPEATED, "a"), memo::EditorAction::INSERT_TEXT);
-    check(key(KEY_A, KBD_KEY_RELEASED, "a"), memo::EditorAction::NONE);
-    // IME commit: no physical key, one code point, press only.
-    check(key(0, KBD_KEY_PRESSED, "漢"), memo::EditorAction::INSERT_TEXT);
-    check(key(KEY_ENTER, KBD_KEY_PRESSED, "\r"), memo::EditorAction::NEWLINE);
-    check(key(KEY_BACKSPACE, KBD_KEY_REPEATED), memo::EditorAction::BACKSPACE);
-    check(key(KEY_DELETE), memo::EditorAction::DELETE_FORWARD);
-    check(key(KEY_LEFT), memo::EditorAction::LEFT);
-    check(key(KEY_Z, KBD_KEY_PRESSED, "z", KBD_MOD_FN), memo::EditorAction::LEFT);
-    check(key(KEY_F, KBD_KEY_PRESSED, "f", KBD_MOD_FN), memo::EditorAction::UP);
-    check(key(KEY_TAB), memo::EditorAction::SAVE);
-    check(key(KEY_S, KBD_KEY_PRESSED, "s", KBD_MOD_CTRL), memo::EditorAction::SAVE);
-    check(key(KEY_SPACE, KBD_KEY_PRESSED, " ", KBD_MOD_CTRL), memo::EditorAction::NONE);
-    check(key(KEY_ESC), memo::EditorAction::CLOSE);
-    check(key(KEY_ESC, KBD_KEY_REPEATED), memo::EditorAction::NONE);
-    check(key(KEY_LEFTSHIFT), memo::EditorAction::NONE);
-}
-
 void test_list_model()
 {
     memo::MemoListModel model;
@@ -178,7 +154,6 @@ int main()
     test_dir_list();
     test_title_and_sanitize();
     test_list_actions();
-    test_editor_actions();
     test_list_model();
     return 0;
 }

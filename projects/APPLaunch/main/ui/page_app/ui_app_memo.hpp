@@ -7,6 +7,7 @@
 #pragma once
 #include "../launcher_ui_app_page.hpp"
 #include "../model/memo_model.hpp"
+#include "cp0_text_input.hpp"
 #include "keyboard_input.h"
 
 #include <map>
@@ -52,6 +53,7 @@ private:
     lv_obj_t *editor_container_ = nullptr;
     lv_obj_t *textarea_ = nullptr;
     lv_obj_t *editor_hint_ = nullptr;
+    cp0::TextInput input_; // editing keys, text mode and the input method
 
     bool input_context_saved_ = false;
     cp0_keyboard_input_context_t previous_input_context_ = KBD_INPUT_CONTEXT_NAVIGATION;
@@ -85,7 +87,7 @@ private:
     void set_input_mode(cp0_keyboard_input_context_t context);
     void restore_input_mode();
     void handle_list_key(const key_item *item);
-    void handle_editor_key(const key_item *item);
+    void attach_editor_input();
 
     static void static_event_cb(lv_event_t *event) noexcept;
     static void static_owned_delete_cb(lv_event_t *event) noexcept;

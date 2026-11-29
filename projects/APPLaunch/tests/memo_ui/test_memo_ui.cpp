@@ -33,6 +33,9 @@ extern "C" void cp0_keyboard_set_lvgl_keypad_intercept(int value) { intercept = 
 extern "C" int cp0_keyboard_get_lvgl_keypad_intercept() { return intercept; }
 extern "C" void cp0_keyboard_set_input_context(cp0_keyboard_input_context_t value) { input_context = value; }
 extern "C" cp0_keyboard_input_context_t cp0_keyboard_get_input_context() { return input_context; }
+static int ime_suppress = 0;
+extern "C" void cp0_ime_push_suppress() { ++ime_suppress; }
+extern "C" void cp0_ime_pop_suppress() { --ime_suppress; }
 extern "C" void cp0_time_str(char *out, int size)
 {
     std::snprintf(out, static_cast<size_t>(size), "12:00");
@@ -179,6 +182,8 @@ int main(int argc, char **argv)
     {
         UIMemoPage page;
         lv_screen_load(page.screen());
+        int home_requests = 0;
+        page.navigate_home = [&] { ++home_requests; };
         // The memo text uses the bundled CJK font, not the Latin-only fallback.
         lv_font_glyph_dsc_t glyph{};
         assert(lv_font_get_glyph_dsc(page.text_font_, &glyph, 0x725B /* 牛 */, 0));
@@ -191,7 +196,8 @@ int main(int argc, char **argv)
         // Enter on "New memo" opens the editor in text mode.
         tap(KEY_ENTER, "\r");
         assert(page.view_state_ == UIMemoPage::ViewState::EDITOR);
-        assert(input_context == KBD_INPUT_CONTEXT_TEXT);
+        assert(input_context == KBD_INPUT_CONTEXT_TEXT && ime_suppress == 0);
+        assert(page.input_.active());
         assert(editor_text(page).empty()); // the Enter release did not type
 
         tap(KEY_S, "S", KBD_MOD_SHIFT);
@@ -216,7 +222,8 @@ int main(int argc, char **argv)
         // Esc saves the new memo and returns to the list with it selected.
         tap(KEY_ESC, "\x1b");
         assert(page.view_state_ == UIMemoPage::ViewState::LIST);
-        assert(input_context == KBD_INPUT_CONTEXT_NAVIGATION);
+        assert(input_context == KBD_INPUT_CONTEXT_NAVIGATION && !page.input_.active());
+        assert(home_requests == 0); // the Esc that closed the editor stopped there
         auto files = memo_files();
         assert(files.size() == 1 && memo::is_memo_filename(files[0]));
         const std::string first = files[0];
@@ -272,6 +279,10 @@ int main(int argc, char **argv)
         tap(KEY_BACKSPACE, "\x7f");
         tap(KEY_ESC, "\x1b");
         assert(memo_files().empty());
+
+        // Esc in the list leaves the page.
+        tap(KEY_ESC, "\x1b");
+        assert(home_requests == 1);
 
         // Leaving the page mid-edit (Esc long-press home) still saves.
         tap(KEY_ENTER, "\r");

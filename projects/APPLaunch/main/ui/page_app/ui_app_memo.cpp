@@ -48,6 +48,8 @@ UIMemoPage::UIMemoPage() : AppPage()
     try {
         create_ui();
         if (!root_screen_ || !background_) return;
+        // The editor input first, so keys it consumes stop before the page handler.
+        attach_editor_input();
         lv_obj_add_event_cb(root_screen_, UIMemoPage::static_event_cb, LV_EVENT_ALL, this);
         save_input_mode();
         set_input_mode(KBD_INPUT_CONTEXT_NAVIGATION);
@@ -65,6 +67,7 @@ UIMemoPage::~UIMemoPage()
             SLOGE("[MEMO] unable to save %s on exit", editing_file_.c_str());
     } catch (...) {
     }
+    input_.detach();
     restore_input_mode();
     detach_callbacks();
     if (root_screen_)
@@ -196,12 +199,9 @@ void UIMemoPage::open_editor(const std::string &name)
     view_state_ = ViewState::EDITOR;
     if (list_container_) lv_obj_add_flag(list_container_, LV_OBJ_FLAG_HIDDEN);
     if (editor_container_) lv_obj_remove_flag(editor_container_, LV_OBJ_FLAG_HIDDEN);
-    if (textarea_) {
-        lv_textarea_set_text(textarea_, text.c_str());
-        lv_textarea_set_cursor_pos(textarea_, LV_TEXTAREA_CURSOR_LAST);
-    }
+    input_.set_text(text);
     update_editor_hint();
-    set_input_mode(KBD_INPUT_CONTEXT_TEXT);
+    input_.activate(); // text mode: fcitx5 attaches for Japanese input
 }
 
 bool UIMemoPage::close_editor()
@@ -215,9 +215,9 @@ bool UIMemoPage::close_editor()
     const std::string selected = editing_file_;
     view_state_ = ViewState::LIST;
     status_message_.clear();
-    set_input_mode(KBD_INPUT_CONTEXT_NAVIGATION);
+    input_.deactivate();
     if (editor_container_) lv_obj_add_flag(editor_container_, LV_OBJ_FLAG_HIDDEN);
-    if (textarea_) lv_textarea_set_text(textarea_, "");
+    input_.set_text("");
     editing_file_.clear();
     saved_text_.clear();
     reload_files();
@@ -299,63 +299,38 @@ void UIMemoPage::handle_list_key(const key_item *item)
     }
 }
 
-void UIMemoPage::handle_editor_key(const key_item *item)
+void UIMemoPage::attach_editor_input()
 {
-    if (!textarea_) return;
-    const memo::EditorAction action = memo::editor_action(item);
-    if (action == memo::EditorAction::NONE) return;
-    const bool had_status = !status_message_.empty();
-    const bool discard_armed = status_error_ && status_message_ == kDiscardPrompt;
-    if (action != memo::EditorAction::CLOSE && action != memo::EditorAction::SAVE) {
-        status_message_.clear();
-        status_error_ = false;
-    }
-
-    switch (action) {
-    case memo::EditorAction::INSERT_TEXT: {
-        const std::string text = launcher_ui::text_input::key_text(item->key_code, item);
-        if (!text.empty()) lv_textarea_add_text(textarea_, text.c_str());
-        break;
-    }
-    case memo::EditorAction::NEWLINE:
-        lv_textarea_add_char(textarea_, '\n');
-        break;
-    case memo::EditorAction::BACKSPACE:
-        lv_textarea_delete_char(textarea_);
-        break;
-    case memo::EditorAction::DELETE_FORWARD:
-        lv_textarea_delete_char_forward(textarea_);
-        break;
-    case memo::EditorAction::LEFT:
-        lv_textarea_cursor_left(textarea_);
-        break;
-    case memo::EditorAction::RIGHT:
-        lv_textarea_cursor_right(textarea_);
-        break;
-    case memo::EditorAction::UP:
-        lv_textarea_cursor_up(textarea_);
-        break;
-    case memo::EditorAction::DOWN:
-        lv_textarea_cursor_down(textarea_);
-        break;
-    case memo::EditorAction::SAVE: {
-        const bool ok = persist_editor();
-        status_message_ = ok ? "Saved" : "Save failed";
-        status_error_ = !ok;
-        update_editor_hint();
-        return;
-    }
-    case memo::EditorAction::CLOSE:
-        if (discard_armed) {
+    if (!textarea_ || !root_screen_) return;
+    cp0::TextInputOptions options;
+    options.multiline = true;
+    // Page shortcuts on top of the standard editing keys.
+    options.on_key = [this](const key_item &item) {
+        const bool save = item.key_code == KEY_TAB ||
+                          ((item.mods & KBD_MOD_CTRL) != 0 && item.key_code == KEY_S);
+        if (!save) return false;
+        if (item.key_state == KBD_KEY_PRESSED) {
+            const bool ok = persist_editor();
+            status_message_ = ok ? "Saved" : "Save failed";
+            status_error_ = !ok;
+            update_editor_hint();
+        }
+        return true;
+    };
+    options.on_cancel = [this] {
+        if (status_error_ && status_message_ == kDiscardPrompt) {
             // Second Esc after a failed save: leave without saving.
-            saved_text_ = lv_textarea_get_text(textarea_);
+            saved_text_ = input_.text();
         }
         close_editor();
-        return;
-    case memo::EditorAction::NONE:
-        return;
-    }
-    if (had_status) update_editor_hint();
+    };
+    options.on_change = [this] {
+        if (status_message_.empty()) return;
+        status_message_.clear();
+        status_error_ = false;
+        update_editor_hint();
+    };
+    input_.attach(root_screen_, textarea_, std::move(options));
 }
 
 // ==================== events ====================
@@ -369,16 +344,16 @@ void UIMemoPage::static_event_cb(lv_event_t *event) noexcept
         const lv_event_code_t code = lv_event_get_code(event);
         if (code == LV_EVENT_DELETE && lv_event_get_target(event) == page->root_screen_) {
             if (page->view_state_ == ViewState::EDITOR && page->textarea_) page->persist_editor();
+            // Unwind in reverse order: the editor's text mode nests inside the page's mode.
+            page->input_.detach();
             page->restore_input_mode();
             return;
         }
         if (code != static_cast<lv_event_code_t>(LV_EVENT_KEYBOARD)) return;
         const key_item *item = launcher_ui::events::keyboard_item(event);
         if (!item) return;
-        if (page->view_state_ == ViewState::EDITOR)
-            page->handle_editor_key(item);
-        else
-            page->handle_list_key(item);
+        // In the editor the keys belong to the TextInput (input_).
+        if (page->view_state_ == ViewState::LIST) page->handle_list_key(item);
     } catch (...) {
     }
 }

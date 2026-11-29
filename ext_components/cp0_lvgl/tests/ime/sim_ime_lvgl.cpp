@@ -45,6 +45,10 @@ extern "C" cp0_keyboard_input_context_t cp0_keyboard_get_input_context(void)
 {
     return input_context;
 }
+/* The "Japanese Input" setting lives in cp0_ime_setting.cpp (config service);
+ * this harness links only the bridge, so the setting reads as "on". */
+extern "C" int cp0_ime_get_enabled(void) { return 1; }
+extern "C" void cp0_ime_apply_enabled(int enabled);
 extern "C" const char *kbd_state_name(int state)
 {
     return state == KBD_KEY_PRESSED ? "pressed" : state == KBD_KEY_RELEASED ? "released" : "repeat";
@@ -304,6 +308,15 @@ int main(int argc, char **argv)
     type("pw");
     CHECK(field_text == "Hello 日本語幹事pw");
     cp0_ime_pop_suppress();
+
+    /* Settings -> Keyboard -> Japanese Input = off: keys bypass fcitx5. */
+    cp0_ime_apply_enabled(0);
+    CHECK(cp0_ime_get_state() == CP0_IME_STATE_UNAVAILABLE);
+    type("ka");
+    CHECK(field_text == "Hello 日本語幹事pwka");
+    cp0_ime_apply_enabled(1);
+    run_for(80);
+    CHECK(cp0_ime_get_state() != CP0_IME_STATE_UNAVAILABLE);
 
     std::printf("final field: %s\n", field_text.c_str());
     cp0_ime_deinit();
