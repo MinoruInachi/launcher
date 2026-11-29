@@ -57,6 +57,10 @@ runner 在一个进程中只允许成功运行一次。流程为：`lv_init` -> 
 
 页面对象必须在 LVGL 线程创建和销毁。页面析构前不要手动删除其 root screen；基类负责 LVGL 对象生命周期。顶部栏固定高度为 `AppPageRoot::kTopBarHeightPx`（20 px）。
 
+### 文本输入与日语输入
+
+`cp0_text_input.hpp` 中的 `cp0::TextInput` 把 `lv_textarea` 绑定到 CP0 键盘：切换到 `KBD_INPUT_CONTEXT_TEXT` 并拦截 LVGL 键盘组路径（`deactivate()` 时恢复），处理普通按键、IME 提交文字、Enter、Backspace、Delete 和方向键；`options.ime = false` 的输入框不使用 fcitx5。请在添加页面自己的 `LV_EVENT_KEYBOARD` 回调之前调用 `attach()`（被消费的按键在此停止传递）。`cp0_ime.h` 提供 fcitx5 桥接（`CONFIG_CP0_LVGL_IME_FCITX5`）和所有应用共用的 “Japanese Input” 设置（`cp0_ime_get_enabled` / `cp0_ime_set_enabled`，配置键 `ime_enabled`）。详见 [`ime-fcitx5.ja.md`](ime-fcitx5.ja.md)。
+
 ## 3. C ABI 公共接口
 
 声明集中在 `include/cp0_lvgl_app.h` 和 `include/hal_lvgl_bsp.h`。`cp0_lvgl_init()` 负责按 Kconfig 初始化服务；通常由 runner 调用一次，不要在服务运行后重复手动初始化。除特别说明外，返回 0 表示成功，负值表示失败；字符串输出均要求调用方提供有效缓冲区。

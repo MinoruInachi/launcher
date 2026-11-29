@@ -9,6 +9,7 @@
  * and draws the pre-edit / candidate panel on lv_layer_top(). */
 
 #include "cp0_ime.h"
+#include "../cp0_ime_internal.h"
 
 #include "cp0_fcitx5_client.hpp"
 
@@ -84,6 +85,7 @@ struct Runtime
     int key_timeout_ms = kDefaultKeyTimeoutMs;
     uint32_t next_start_ms = 0;
     bool available = false;
+    bool enabled = true; /* user setting (Settings -> Keyboard) */
     bool focused = false;
     int suppress = 0;
     bool composing_im = false;
@@ -440,7 +442,7 @@ void set_focused(bool focused)
 
 void update_focus()
 {
-    const bool want = rt->available && rt->suppress == 0 &&
+    const bool want = rt->available && rt->enabled && rt->suppress == 0 &&
                       cp0_keyboard_get_input_context() == KBD_INPUT_CONTEXT_TEXT;
     set_focused(want);
 }
@@ -503,6 +505,7 @@ extern "C" void cp0_ime_init(void)
     if (rt || env_disabled("CP0_IME")) return;
     rt = new Runtime();
     rt->context = g_main_context_new();
+    rt->enabled = cp0_ime_get_enabled() != 0;
     rt->font = load_font();
     rt->key_timeout_ms = env_int("CP0_IME_KEY_TIMEOUT_MS", kDefaultKeyTimeoutMs, 50, 10000);
     rt->next_start_ms = monotonic_ms();
@@ -528,7 +531,7 @@ extern "C" void cp0_ime_deinit(void)
 
 extern "C" int cp0_ime_filter_key(const struct key_item *item)
 {
-    if (!rt || !item || !rt->available) return 0;
+    if (!rt || !item || !rt->available || !rt->enabled) return 0;
     update_focus();
     if (!rt->focused) return 0;
 
@@ -573,6 +576,16 @@ extern "C" void cp0_ime_pop_suppress(void)
 
 extern "C" cp0_ime_state_t cp0_ime_get_state(void)
 {
-    if (!rt || !rt->available) return CP0_IME_STATE_UNAVAILABLE;
+    if (!rt || !rt->available || !rt->enabled) return CP0_IME_STATE_UNAVAILABLE;
     return rt->composing_im ? CP0_IME_STATE_COMPOSING : CP0_IME_STATE_DIRECT;
 }
+
+extern "C" void cp0_ime_apply_enabled(int enabled)
+{
+    if (!rt) return;
+    rt->enabled = enabled != 0;
+    update_focus();
+    render();
+}
+
+extern "C" int cp0_ime_supported(void) { return 1; }

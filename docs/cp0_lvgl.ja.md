@@ -45,6 +45,10 @@ runner は 1 プロセスにつき成功する実行を 1 回だけ許可しま�
 
 `AppPageRoot` は LVGL screen と input group を所有します。`AppPage` は `ui_APP_Container` と top bar を追加し、`AppPageWithBottomBarLayout` は `ui_BOTTOM_Container` を追加します。既存ページには `cp0_lvgl_start_app_page(AppPageRoot&)`、構築とロードには `cp0_lvgl_start_app<PageT>(args...)` を使います。ページの生成と破棄は LVGL スレッドで行い、root screen を手動で削除しないでください。標準 top bar の高さは 20 px です。
 
+### 文字入力と日本語入力
+
+`cp0_text_input.hpp` の `cp0::TextInput` は、`lv_textarea` を CP0 キーボードに結び付けます。`KBD_INPUT_CONTEXT_TEXT` への切り替えと LVGL キーパッド経路の抑止（`deactivate()` で復元）、文字・IME の確定文字・Enter・Backspace・Delete・矢印キーの処理を行い、`options.ime = false` の欄では fcitx5 を外します。ページ自身の `LV_EVENT_KEYBOARD` コールバックより先に `attach()` してください（使ったキーはそこで止まります）。`cp0_ime.h` は fcitx5 ブリッジ（`CONFIG_CP0_LVGL_IME_FCITX5`）と、全アプリ共通の「Japanese Input」設定（`cp0_ime_get_enabled` / `cp0_ime_set_enabled`、設定キー `ime_enabled`）を提供します。詳しくは [`ime-fcitx5.ja.md`](ime-fcitx5.ja.md) を参照してください。
+
 ## 公開 C ABI
 
 宣言は `include/cp0_lvgl_app.h` と `include/hal_lvgl_bsp.h` にあります。特記がない限り 0 は成功、負値は失敗です。

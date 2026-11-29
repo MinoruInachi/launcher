@@ -94,22 +94,9 @@ void UIMemoPage::create_ui()
         lv_obj_set_style_text_line_space(textarea_, 2, 0);
         lv_obj_set_style_text_color(textarea_, lv_color_hex(kDim), LV_PART_TEXTAREA_PLACEHOLDER);
         lv_obj_set_style_text_font(textarea_, text_font_, LV_PART_TEXTAREA_PLACEHOLDER);
-        // Cursor: a blinking bar. Keys are delivered by the page rather than
-        // an input group, so the text area is marked focused by hand; the
-        // theme styles the focused cursor too, hence both selectors.
-        for (const lv_style_selector_t cursor : {static_cast<lv_style_selector_t>(LV_PART_CURSOR),
-                                                 static_cast<lv_style_selector_t>(
-                                                     LV_PART_CURSOR | LV_STATE_FOCUSED)}) {
-            lv_obj_set_style_bg_opa(textarea_, LV_OPA_TRANSP, cursor);
-            lv_obj_set_style_border_side(textarea_, LV_BORDER_SIDE_LEFT, cursor);
-            lv_obj_set_style_border_width(textarea_, 2, cursor);
-            lv_obj_set_style_border_color(textarea_, lv_color_hex(kLink), cursor);
-            lv_obj_set_style_border_opa(textarea_, LV_OPA_COVER, cursor);
-            lv_obj_set_style_anim_duration(textarea_, 500, cursor);
-        }
+        cp0::TextInput::style_cursor(textarea_, lv_color_hex(kLink));
         lv_obj_set_style_width(textarea_, 3, LV_PART_SCROLLBAR);
         lv_obj_set_style_bg_color(textarea_, lv_color_hex(kAccent), LV_PART_SCROLLBAR);
-        lv_obj_add_state(textarea_, LV_STATE_FOCUSED);
         lv_obj_add_event_cb(textarea_, static_owned_delete_cb, LV_EVENT_DELETE, this);
     }
 

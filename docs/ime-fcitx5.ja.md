@@ -1,7 +1,11 @@
-# fcitx5 による日本語入力（試作）
+# fcitx5 による日本語入力
 
-CardputerZero のランチャー（APPLaunch）と ZClaw で、fcitx5 を使った日本語入力（かな漢字変換）を行うための試作です。
+CardputerZero のランチャー（APPLaunch）と ZClaw で、fcitx5 を使った日本語入力（かな漢字変換）を可能にします。
 ディスプレイサーバー（X11/Wayland）は使いません。fcitx5 は D-Bus のセッションバスだけで動かし、未確定文字と変換候補の表示は `cp0_lvgl` が LVGL で描画します。
+
+- 日本語入力は `cp0_lvgl` の機能として組み込まれているので、`cp0_lvgl` で作るアプリは同じ仕組みを使えます（「[アプリ開発者向け](#アプリ開発者向け日本語入力フレームワーク)」）。
+- 設定 → **Keyboard → Japanese Input** で ON/OFF できます。
+- fcitx5 は、同じマシンのデスクトップ（Raspberry Pi OS のデスクトップなど）と1つを共有して動きます（「[デスクトップとの共存](#デスクトップとの共存)」）。
 
 ## 仕組み
 
@@ -34,7 +38,10 @@ TCA8418 キーボード ─▶ cp0_lvgl キーキュー ─▶ keypad_read()
 
 | ファイル | 内容 |
 |---|---|
-| `ext_components/cp0_lvgl/include/cp0_ime.h` | 公開 API（抑止、状態取得） |
+| `ext_components/cp0_lvgl/include/cp0_ime.h` | 公開 API（抑止、状態取得、ON/OFF 設定） |
+| `ext_components/cp0_lvgl/include/cp0_text_input.hpp`, `src/cp0_text_input.cpp` | アプリ向けの文字入力部品 `cp0::TextInput`（textarea と日本語入力を結び付ける） |
+| `ext_components/cp0_lvgl/include/cp0_text_input_keys.hpp`, `src/cp0_text_input_keys.cpp` | キー → 編集操作の対応（純粋関数） |
+| `ext_components/cp0_lvgl/src/cp0_ime_setting.cpp`, `src/cp0_ime_internal.h` | 「Japanese Input」設定の読み書き（全ビルド共通） |
 | `ext_components/cp0_lvgl/src/ime/cp0_fcitx5_client.{hpp,cpp}` | fcitx5 D-Bus クライアント（GIO）。タイムアウト時の再同期もここで行う |
 | `ext_components/cp0_lvgl/src/ime/cp0_ime_fcitx5.cpp` | LVGL 側ブリッジ（フォーカス管理、キー変換、確定文字の配送、候補パネル描画） |
 | `ext_components/cp0_lvgl/src/cp0_ime_util.{h,c}` | キーシンボル・修飾キーの変換、候補の表示範囲計算（純粋関数） |
@@ -49,9 +56,14 @@ TCA8418 キーボード ─▶ cp0_lvgl キーキュー ─▶ keypad_read()
 | `projects/APPLaunch/main/ui/page_app/ui_app_st*.{hpp,cpp}` | CLI（ターミナル）はシェル実行中だけ文字入力モードにする |
 | `projects/ZClaw/main/ui/zclaw_input_dialog.{h,cpp}` | チャット以外（API キー、URI、ペアリングコード）の入力中は IME を抑止 |
 | `projects/CardputerZero-Emulator/CMakeLists.txt` | Web/Windows 版エミュレータに空実装を追加 |
-| `scripts/ime/fcitx5-cardputer.service` | fcitx5 用 systemd ユーザーユニット |
+| `projects/APPLaunch/main/ui/settings/settings_page.cpp` | 設定 → Keyboard → Japanese Input |
+| `projects/APPLaunch/main/ui/page_app/ui_app_memo*.{hpp,cpp}` | Memo アプリ（`cp0::TextInput` の利用例） |
+| `scripts/ime/fcitx5-cardputer.service` | fcitx5 用 systemd ユーザーユニット（デスクトップと共有） |
+| `scripts/ime/fcitx5-cardputer-run` | サービスの起動処理（別の fcitx5 が動いていれば待機） |
+| `scripts/ime/fcitx5-cardputer-attach`, `fcitx5-cardputer-attach.desktop` | デスクトップへのログイン時に、共有の fcitx5 をそのデスクトップへ接続 |
 | `scripts/ime/install_fcitx5_ime.sh` | 実機用セットアップスクリプト |
-| `ext_components/cp0_lvgl/tests/test_ime_util.c`, `tests/ime/*` | 単体テスト、モック fcitx5、LVGL 結合テスト |
+| `ext_components/cp0_lvgl/tests/test_ime_util.c`, `test_text_input_keys.cpp`, `tests/ime/*` | 単体テスト、モック fcitx5、LVGL 結合テスト |
+| `projects/APPLaunch/tests/memo_ui/test_memo_ui.cpp` | Memo（`cp0::TextInput`）を実際の LVGL 上で動かすテスト |
 | `projects/APPLaunch/tests/bluetooth_ui/test_bluetooth_ui.cpp` | ペアリング入力での IME 抑止の確認 |
 
 ## 実機への組み込み手順
@@ -80,8 +92,14 @@ ADB などで root のシェルから実行しても構いません。その場�
 スクリプトが行うこと：
 
 1. `apt-get install --no-install-recommends fcitx5 fcitx5-mozc dbus-user-session`（GTK/Qt 用フロントエンドや設定 GUI は入れません）
-2. `<user>` のホームの `~/.config/fcitx5/profile` に「keyboard-us + mozc」の入力メソッドグループを書き込む（既存のファイルは `profile.bak` に退避）
-3. `~/.config/systemd/user/fcitx5-cardputer.service` を配置して、`<user>` のユーザーサービスとして有効化・起動（X/Wayland 関連のアドオンはすべて無効）
+2. `<user>` のホームの `~/.config/fcitx5/profile` を用意する
+   - ファイルがなければ「keyboard-us + mozc」の入力メソッドグループを書き込む
+   - すでにあれば（デスクトップで使っている設定など）上書きせず、mozc が入っていなければ項目を追加する（元のファイルは `profile.bak` に退避）
+   - デスクトップの fcitx5 が動作中のときは編集しない（fcitx5 は終了時に profile を書き戻すため）。その場合は fcitx5 の設定ツールで mozc を追加する
+3. 次のファイルを配置して、`fcitx5-cardputer.service` を `<user>` のユーザーサービスとして有効化・起動
+   - `~/.config/systemd/user/fcitx5-cardputer.service`
+   - `~/.local/lib/cardputer-ime/fcitx5-cardputer-run`、`fcitx5-cardputer-attach`
+   - `~/.config/autostart/fcitx5-cardputer-attach.desktop`（デスクトップがない機種では使われないだけで、害はありません）
 4. セッションバス上に `org.fcitx.Fcitx5` が現れたことを確認し、APPLaunch を再起動
 
 `/run/user/1000/bus`（`<user>` のセッションバス）がまだない場合は、スクリプトが再起動を求めて止まります。再起動してからもう一度実行してください。
@@ -169,7 +187,30 @@ CLI で確定した日本語が `\346\227\245` のような表示になる場合
 - **Space** で変換／次の候補、**Enter** で確定、**Esc** で取り消し、**Backspace** で1文字削除（ここまでは mozc の標準操作です。候補を数字キーで選ぶ、矢印で文節や候補を移動する、といった操作もエンジン側の機能としてそのまま使えます）
 - 未確定文字がないときの Esc や Backspace は、従来どおりページに届きます（画面を閉じる、文字を消す）
 
+## デスクトップとの共存
+
+**1つの fcitx5 をランチャーとデスクトップで共有**します。どちらが先に起動しても動くようにしてあります。
+
+| 起動の順番 | 動作 |
+|---|---|
+| サービスが先（実機の起動時、デスクトップなし） | サービスが `fcitx5 --keep` を起動し、APPLaunch が使う。表示用のアドオンは画面がないので待機しているだけ |
+| その後デスクトップにログイン | デスクトップ側の `fcitx5 -d` は名前が取れずに終了する。代わりに自動起動の `fcitx5-cardputer-attach` が、共有の fcitx5 にそのデスクトップの Wayland と X11（Xwayland）をつなぐ（`Controller1.OpenWaylandConnection` / `OpenX11Connection`）。デスクトップのアプリでも候補ウィンドウ付きで日本語入力できる |
+| デスクトップからログアウト | `--keep` により共有の fcitx5 は動き続け、APPLaunch はそのまま使える |
+| デスクトップの fcitx5 が先 | サービスは待機し、APPLaunch はデスクトップの fcitx5 を使う（APPLaunch は名前で接続するので、どちらの fcitx5 でも動く）。デスクトップの fcitx5 が終了したら、サービスが起動して引き継ぐ |
+
+- APPLaunch は fcitx5 が入れ替わっても自動で再接続します。
+- 入力メソッドの設定（`~/.config/fcitx5/`）は1つなので、デスクトップで追加したエンジンや切り替えキーはランチャーにも反映されます。
+- 状態の確認：`systemctl --user status fcitx5-cardputer`（待機中は「standing by」と出ます）、`busctl --user status org.fcitx.Fcitx5`（今どのプロセスが fcitx5 か）。
+
 ## 設定
+
+### 日本語入力の ON/OFF
+
+設定 → **Keyboard → Japanese Input** で切り替えます。
+
+- OFF にすると、文字入力欄のキーを fcitx5 に渡さなくなります（入力モード表示も消えます）。ランチャーでは即座に反映されます。
+- 設定は `~/.config/cardputerzero/config.json` の `ime_enabled`（1/0）に保存され、ZClaw など `cp0_lvgl` で作られた他のアプリも起動時に読み込みます。
+- fcitx5 のサービス自体は止めません（デスクトップと共有しているため）。メモリを空けたい場合は `systemctl --user disable --now fcitx5-cardputer` で止めてください。
 
 ### APPLaunch 側（環境変数）
 
@@ -177,7 +218,7 @@ CLI で確定した日本語が `\346\227\245` のような表示になる場合
 
 | 変数 | 既定値 | 内容 |
 |---|---|---|
-| `CP0_IME` | 有効 | `0` で IME ブリッジを無効化 |
+| `CP0_IME` | 有効 | `0` で IME ブリッジを無効化（設定画面の ON/OFF より優先） |
 | `CP0_IME_DEBUG` | 無効 | `1` でキーごとのログを出力 |
 | `CP0_IME_KEY_TIMEOUT_MS` | `800` | fcitx5 の応答を待つ時間（ms、50〜10000）。超えると再同期に入る（「仕組み」を参照） |
 | `CP0_IME_FONT` | 自動 | 候補表示のフォント（既定では `share/font/NotoSansCJK-Regular.ttc` → `/usr/share/APPLaunch/share/font/…` → `/usr/share/fonts/opentype/noto/…` の順に探す） |
@@ -195,14 +236,92 @@ CLI で確定した日本語が `\346\227\245` のような表示になる場合
 - エンジンを変える：`sh install_fcitx5_ime.sh anthy` を再実行するか、`profile` の `DefaultIM` と `Items/1` の `Name` を書き換えます。
 - fcitx5 は入力コンテキスト単位で状態を持ち、APPLaunch 全体で1つのコンテキストを使います。そのため、日本語モードは入力欄をまたいで引き継がれます。
 
-## アプリ側 API（`cp0_ime.h`）
+## アプリ開発者向け：日本語入力フレームワーク
 
-ページの改修は不要です。生の文字列を入力させたい欄では、次の関数で IME を外せます。
+`cp0_lvgl` で作るアプリ（ランチャー内蔵ページ、`.desktop` から起動する外部アプリのどちらでも）は、次の2つの方法で日本語入力に対応できます。
+
+### 1. ビルド設定で有効にする
+
+アプリの `*config_defaults.mk` に次の1行を追加します（APPLaunch・ZClaw は追加済み）。
+
+```make
+CONFIG_CP0_LVGL_IME_FCITX5=y
+```
+
+無効のままでもビルドは通り、API はすべて空実装として動きます（日本語入力ができないだけです）。
+
+### 2. 入力欄を `cp0::TextInput` で作る（推奨）
+
+`lv_textarea` を1つ作って `cp0::TextInput`（`#include "cp0_text_input.hpp"`）に渡すと、次のことを引き受けます。
+
+- 文字入力モード（`KBD_INPUT_CONTEXT_TEXT`）への切り替えと、元のモードへの復元（入れ子にしても正しく戻る）
+- 文字の挿入、Enter（改行／確定）、Backspace、Delete、矢印キー（Fn+F/X/Z/C も）、Home/End
+- 日本語入力の確定文字の受け取り（押下だけで届き、離すイベントがない点に対応済み）
+- パスワード欄などでの IME の抑止
+
+```cpp
+#include "cp0_text_input.hpp"
+
+class MyPage : public AppPage
+{
+    cp0::TextInput input_;
+    lv_obj_t *textarea_ = nullptr;
+
+public:
+    MyPage()
+    {
+        textarea_ = lv_textarea_create(ui_APP_Container);
+        // 日本語フォント（外部アプリでは cp0_fonts().get(...)）
+        lv_obj_set_style_text_font(textarea_, launcher_fonts().get("NotoSansCJK-Regular.ttc", 14), 0);
+        cp0::TextInput::style_cursor(textarea_, lv_color_hex(0x58A6FF));
+
+        cp0::TextInputOptions options;
+        options.multiline = false;                       // Enter で確定
+        options.on_submit = [this] { send(input_.text()); };
+        options.on_cancel = [this] { if (navigate_home) navigate_home(); };
+        options.on_key = [this](const key_item &item) {  // ページ独自のショートカット
+            if (item.key_code != KEY_TAB || item.key_state != KBD_KEY_PRESSED) return false;
+            complete();
+            return true;                                 // 使ったキーは true
+        };
+        // ページ自身の LV_EVENT_KEYBOARD ハンドラより「先に」attach する
+        input_.attach(root_screen_, textarea_, std::move(options));
+        lv_obj_add_event_cb(root_screen_, my_key_cb, LV_EVENT_ALL, this);
+        input_.activate();
+    }
+};
+```
+
+| オプション | 既定値 | 内容 |
+|---|---|---|
+| `multiline` | `true` | `true`：Enter で改行、`false`：Enter で `on_submit`（1行入力） |
+| `ime` | `true` | `false` にすると、この欄では日本語入力を使わない（パスワード、ホスト名、PIN など） |
+| `on_key` | なし | 標準の処理より先に呼ばれる。ページのショートカット用。使ったら `true` を返す |
+| `on_submit` | なし | 1行入力で Enter |
+| `on_cancel` | なし | Esc（未設定なら Esc は使わず、ページへ流れる） |
+| `on_change` | なし | キー操作で文字列が変わったとき |
+
+守ってほしい決まり：
+
+- **`attach()` はページ自身のキーボード処理（`LV_EVENT_KEYBOARD`）を登録する前に呼ぶ。** 入力欄が使ったキーは、そこでイベントの処理を止めます（`lv_event_stop_processing`）。この順番にしておけば、入力欄を閉じた Esc でページまで閉じたり、入力欄を開いた Enter が改行として入ったりしません。
+- 入力欄が有効な間（`active()` が `true`）は、ページ自身のキーボード処理でキーを扱わない。ページのキー操作は `on_key` に書く。
+- 入力欄を閉じるときは `deactivate()`。ページを破棄するときは `TextInput` のデストラクタ（`detach()`）が後始末をします。
+- 文字の表示には日本語フォント（`NotoSansCJK-Regular.ttc` など）を使う。英字専用のフォントでは、確定した文字が化けます。
+- `cp0_ime_*` も含め、LVGL スレッドからだけ呼ぶ。
+
+`cp0::TextInput` の実際の使い方は、Memo（`projects/APPLaunch/main/ui/page_app/ui_app_memo*.cpp`）を参考にしてください。
+
+### 3. 自前で入力欄を作る場合（`cp0_ime.h`）
+
+`cp0::TextInput` を使わない入力欄でも、文字入力モードにしていれば日本語入力は働きます。確定文字は `LV_EVENT_KEYBOARD` の `key_item`（`key_code=0`、`key_state=PRESSED`、`utf8` に1文字、`sym_name="IME_COMMIT"`）として届くので、**キーの押下（PRESSED/REPEATED）で処理し、離す（RELEASED）を待たない**でください。キーの判定だけを使いたい場合は `cp0_text_input_keys.hpp` の `cp0::text_input_action()` / `text_input_key_text()` が使えます。
 
 ```c
-cp0_ime_push_suppress();   // パスワード欄などに入るとき
-cp0_ime_pop_suppress();    // 出るとき（入れ子にできます）
-cp0_ime_get_state();       // UNAVAILABLE / DIRECT / COMPOSING
+cp0_ime_push_suppress();     // パスワード欄などに入るとき
+cp0_ime_pop_suppress();      // 出るとき（入れ子にできます）
+cp0_ime_get_state();         // UNAVAILABLE / DIRECT / COMPOSING
+cp0_ime_get_enabled();       // 設定の Japanese Input（1/0）
+cp0_ime_set_enabled(1);      // 設定を変えて保存（設定サービスがないアプリではそのプロセスだけ）
+cp0_ime_supported();         // このビルドに日本語入力が入っているか
 ```
 
 次の入力欄は、この API で IME を抑止しています。
@@ -212,7 +331,7 @@ cp0_ime_get_state();       // UNAVAILABLE / DIRECT / COMPOSING
 - SSH の接続先フォーム（Host・Port・User）
 - ZClaw のチャット以外の入力（API キー、URI、ペアリングコード）
 
-入力コンテキストを保存・復元するページの中から、同じように保存・復元する別のページ（CLI など）を開く場合は、**子ページを開く前に親ページ側の保存を戻してください**。保存と復元が入れ子になっていないと、子ページが閉じるときに親の文字入力モードを復元してしまいます。その結果、ホーム画面（文字入力モードではキーを無視する）が操作できなくなります。SSH ページはこの順序に修正済みです。機能を無効にしたビルドでも空実装がリンクされるので、そのまま呼び出せます。
+入力コンテキストを保存・復元するページの中から、同じように保存・復元する別のページ（CLI など）を開く場合は、**子ページを開く前に親ページ側の保存を戻してください**。保存と復元が入れ子になっていないと、子ページが閉じるときに親の文字入力モードを復元してしまいます。その結果、ホーム画面（文字入力モードではキーを無視する）が操作できなくなります。SSH ページはこの順序に修正済みです。`cp0::TextInput` はこの入れ子を自動で守ります。
 
 ## テスト
 
@@ -243,6 +362,9 @@ sh ext_components/cp0_lvgl/tests/ime/run_lvgl_sim.sh <LVGL 9.5 のディレク�
 
 ```bash
 systemctl --user disable --now fcitx5-cardputer.service
+rm -f ~/.config/systemd/user/fcitx5-cardputer.service ~/.config/autostart/fcitx5-cardputer-attach.desktop
+rm -rf ~/.local/lib/cardputer-ime
+systemctl --user daemon-reload
 sudo install -m 755 /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch.orig /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch
 systemctl --user restart APPLaunch.service
 # 不要なら: sudo apt-get remove fcitx5 fcitx5-mozc

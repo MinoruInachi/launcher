@@ -45,6 +45,10 @@ The runner supports one successful run per process. Its order is `lv_init`, `aft
 
 `AppPageRoot` owns an LVGL screen and input group. `AppPage` adds the standard content container `ui_APP_Container` and top bar. `AppPageWithBottomBarLayout` adds `ui_BOTTOM_Container`. Use `cp0_lvgl_start_app_page(AppPageRoot&)` for an existing page or `cp0_lvgl_start_app<PageT>(args...)` to construct and load one. Create and destroy page objects on the LVGL thread. The standard top bar is 20 px high.
 
+### Text input and Japanese input
+
+`cp0_text_input.hpp` provides `cp0::TextInput`, which binds an `lv_textarea` to the CP0 keyboard: it switches to `KBD_INPUT_CONTEXT_TEXT` with the LVGL keypad path intercepted (restored on `deactivate()`), applies typed keys, IME commits, Enter, Backspace, Delete and arrows, and keeps fcitx5 out of fields created with `options.ime = false`. Call `attach()` before adding the page's own `LV_EVENT_KEYBOARD` callback: consumed keys stop there. `cp0_ime.h` exposes the fcitx5 bridge (`CONFIG_CP0_LVGL_IME_FCITX5`) and the shared "Japanese Input" setting (`cp0_ime_get_enabled` / `cp0_ime_set_enabled`, config key `ime_enabled`). See [`ime-fcitx5.ja.md`](ime-fcitx5.ja.md).
+
 ## Public C ABI
 
 Declarations are in `include/cp0_lvgl_app.h` and `include/hal_lvgl_bsp.h`. Unless noted otherwise, 0 means success and a negative value means failure.

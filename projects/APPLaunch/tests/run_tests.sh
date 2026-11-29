@@ -125,7 +125,6 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     -I"$test_root/../../../ext_components/cp0_lvgl/include" \
     "$test_root/test_memo_model.cpp" \
     "$test_root/../main/ui/model/memo_model.cpp" \
-    "$test_root/../main/ui/keyboard_text_input.cpp" \
     -o "$build_dir/test_memo_model"
 "$build_dir/test_memo_model"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
@@ -358,7 +357,8 @@ ${CXX:-g++} -std=c++17 -fno-access-control -pthread \
     "$repo_root/ext_components/cp0_lvgl/src/cp0_filesystem_api.cpp" \
     "$repo_root/ext_components/cp0_lvgl/src/cp0_posix_filesystem.cpp" \
     "$repo_root/ext_components/cp0_lvgl/src/cp0_resource_path_policy.cpp" \
-    "$test_root/../main/ui/keyboard_text_input.cpp" \
+    "$repo_root/ext_components/cp0_lvgl/src/cp0_text_input.cpp" \
+    "$repo_root/ext_components/cp0_lvgl/src/cp0_text_input_keys.cpp" \
     "$test_root/../main/ui/model/memo_model.cpp" \
     "$test_root/../main/ui/page_app/ui_app_memo.cpp" \
     "$test_root/../main/ui/page_app/ui_app_memo_view.cpp" \

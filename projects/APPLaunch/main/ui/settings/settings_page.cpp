@@ -28,6 +28,8 @@
 #include "settings_wifi_page.hpp"
 #include "settings_tree_types.hpp"
 #include "settings_extport.hpp"
+#include "cp0_ime.h"
+#include "sample_log.h"
 #include "../model/setup_value_policy.hpp"
 
 #include <atomic>
@@ -544,6 +546,23 @@ void bluetooth_discoverable_api(int cmd, void *data)
     bluetooth_toggle_api(cmd, data, bluetooth_discoverable_state, "BtDiscoverable");
 }
 
+// Settings -> Keyboard -> Japanese Input. The setting is owned by cp0_lvgl
+// (cp0_ime_get/set_enabled) so every app built on it follows the same switch.
+void japanese_input_api(int cmd, void *data)
+{
+    if ((cmd == SettingApiReadFlag || cmd == SettingApiReadFlagTimeStart) && data) {
+        const bool enabled = cp0_ime_get_enabled() != 0;
+        if (cmd == SettingApiReadFlag)
+            *static_cast<bool *>(data) = enabled;
+        else
+            std::get<0>(*static_cast<SettingApiReadFlagTimeStartData *>(data)) = enabled;
+        return;
+    }
+    if (cmd != SettingApiActivate) return;
+    if (cp0_ime_set_enabled(cp0_ime_get_enabled() ? 0 : 1) != 0)
+        SLOGW("[SETTINGS] Japanese input setting applied but not saved");
+}
+
 void bluetooth_named_only_api(int cmd, void *data)
 {
     std::lock_guard<std::recursive_mutex> state_lock(bluetooth_state_mutex);
@@ -687,6 +706,13 @@ void UISettingTreePage::create_page_detail()
 #ifdef LAUNCHER_BUILD
     mode_tree.append_child(root, SettingEntry{"Launcher", roller_page_factory});
 #endif
+
+    {
+        NodeIter keyboard = mode_tree.append_child(root, SettingEntry{"Keyboard", roller_page_factory});
+        SettingEntry japanese{"Japanese Input", japanese_input_api, true};
+        japanese.status_read_policy = SettingStatusReadPolicy::Direct;
+        mode_tree.append_child(keyboard, std::move(japanese));
+    }
 
     {
         NodeIter developer = mode_tree.append_child(root, SettingEntry{"Developer", roller_page_factory});

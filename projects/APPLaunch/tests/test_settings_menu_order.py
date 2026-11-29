@@ -26,6 +26,7 @@ EXPECTED_ROOT_ORDER = [
     "ExtPort",
     "Battery",
     "Launcher",
+    "Keyboard",
     "Developer",
     "User",
     "Date & Time",
@@ -144,6 +145,15 @@ def test_system_replaces_about_with_requested_entries():
         assert removed not in system
 
 
+
+def test_keyboard_offers_the_japanese_input_switch():
+    builder = settings_tree_builder()
+    entries = re.findall(r'SettingEntry (\w+)\{"([^"]+)", (\w+), true\}', builder)
+    assert ("japanese", "Japanese Input", "japanese_input_api") in entries
+    assert "mode_tree.append_child(keyboard, std::move(japanese));" in builder
+    assert "cp0_ime_set_enabled(" in SETTINGS_PAGE
+
+
 if __name__ == "__main__":
     test_root_menu_matches_product_order()
     test_screen_remains_the_initial_selection()
@@ -154,3 +164,4 @@ if __name__ == "__main__":
     test_ext_port_order_and_hardware_mappings()
     test_launcher_settings_use_builtin_and_release_preinstalled_apps()
     test_system_replaces_about_with_requested_entries()
+    test_keyboard_offers_the_japanese_input_switch()

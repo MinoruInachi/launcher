@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=fcitx5 for CardputerZero (attach desktop)
+Comment=Connect the shared fcitx5 started by fcitx5-cardputer.service to this desktop session
+Exec=sh -c '"$HOME/.local/lib/cardputer-ime/fcitx5-cardputer-attach"'
+NoDisplay=true
+Terminal=false
+X-GNOME-Autostart-enabled=true

@@ -478,6 +478,12 @@ TSAN_OPTIONS="halt_on_error=1" "$binary"
     "$root/tests/test_ime_util.c" -o "$binary"
 "$binary"
 
+"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
+    -I"$root/include" -I"$root/src" \
+    "$root/src/cp0_text_input_keys.cpp" \
+    "$root/tests/test_text_input_keys.cpp" -o "$binary"
+"$binary"
+
 # fcitx5 IME bridge protocol test against a mock fcitx5 on a private bus.
 if command -v dbus-run-session >/dev/null 2>&1 && pkg-config --exists gio-2.0; then
     mock="${binary}_mock_fcitx5"

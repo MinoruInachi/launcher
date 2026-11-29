@@ -47,25 +47,10 @@ std::string memo_timestamp_label(const std::string &name);
 std::string sanitize_memo_text(const std::string &text);
 
 enum class ListAction { NONE, UP, DOWN, OPEN, NEW, DELETE, EXIT };
-enum class EditorAction {
-    NONE,
-    INSERT_TEXT,
-    NEWLINE,
-    BACKSPACE,
-    DELETE_FORWARD,
-    LEFT,
-    RIGHT,
-    UP,
-    DOWN,
-    SAVE,
-    CLOSE,
-};
-
-// Both views act on key press and auto-repeat only: IME commits arrive as
-// presses without a release, and acting on presses keeps the release of a
-// key that switched views from triggering the next view.
+// Acts on key press and auto-repeat only, so the release of the key that
+// closed the editor (Esc, Enter) does not trigger the list. The editor itself
+// is a cp0::TextInput.
 ListAction list_action(const key_item *item);
-EditorAction editor_action(const key_item *item);
 
 class MemoListModel
 {
