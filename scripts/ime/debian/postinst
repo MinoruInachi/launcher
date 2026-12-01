@@ -1,0 +1,107 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
+# SPDX-License-Identifier: MIT
+#
+# applaunch-fcitx5-mozc postinst: sets up the shared fcitx5 for the UID 1000
+# account that runs APPLaunch (its name differs per device), the same way
+# install_fcitx5_ime.sh does, with the files installed system-wide.
+
+set -e
+
+[ "$1" = configure ] || exit 0
+
+PKG=applaunch-fcitx5-mozc
+UNIT=fcitx5-cardputer.service
+UNIT_FILE=/usr/lib/systemd/user/$UNIT
+LIB=/usr/lib/cardputer-ime
+ENGINE=mozc
+APP_UID=1000
+
+entry=$(getent passwd "$APP_UID" || true)
+if [ -z "$entry" ]; then
+    echo "$PKG: no UID $APP_UID account (APPLaunch runs as that user); nothing set up" >&2
+    exit 0
+fi
+APP_USER=$(printf '%s' "$entry" | cut -d: -f1)
+APP_HOME=$(printf '%s' "$entry" | cut -d: -f6)
+RUNTIME=/run/user/$APP_UID
+
+as_user()
+{
+    runuser -u "$APP_USER" -- env HOME="$APP_HOME" XDG_RUNTIME_DIR="$RUNTIME" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=$RUNTIME/bus" "$@"
+}
+
+systemd_is_running()
+{
+    [ -d /run/systemd/system ] && [ "$(ps -p 1 -o comm= 2>/dev/null)" = "systemd" ]
+}
+
+# The user's systemd manager. It is reached through its private socket, so it
+# works before the session bus exists.
+user_manager=0
+if systemd_is_running; then
+    systemctl start "user@$APP_UID.service" 2>/dev/null || true
+    if as_user systemctl --user daemon-reload 2>/dev/null; then
+        user_manager=1
+        # dbus-user-session may have been installed in this same transaction:
+        # its socket only exists after the reload above.
+        as_user systemctl --user start dbus.socket 2>/dev/null || true
+    fi
+fi
+
+name_owned()
+{
+    [ -S "$RUNTIME/bus" ] || return 1
+    as_user busctl --user call org.freedesktop.DBus /org/freedesktop/DBus \
+        org.freedesktop.DBus NameHasOwner s org.fcitx.Fcitx5 2>/dev/null | grep -q true
+}
+
+# A copy installed earlier by install_fcitx5_ime.sh lives in the home and would
+# override the packaged unit and autostart entry. Remove only those copies.
+old_unit=$APP_HOME/.config/systemd/user/$UNIT
+old_autostart=$APP_HOME/.config/autostart/fcitx5-cardputer-attach.desktop
+if [ -f "$old_unit" ] && grep -q '\.local/lib/cardputer-ime' "$old_unit"; then
+    echo "$PKG: replacing the copy installed by install_fcitx5_ime.sh in $APP_HOME"
+    if [ "$user_manager" = 1 ]; then
+        as_user systemctl --user disable --now "$UNIT" 2>/dev/null || true
+    fi
+    rm -f "$old_unit" "$APP_HOME/.config/systemd/user/default.target.wants/$UNIT"
+    if [ -f "$old_autostart" ] && grep -q '\.local/lib/cardputer-ime' "$old_autostart"; then
+        rm -f "$old_autostart"
+    fi
+    rm -rf "$APP_HOME/.local/lib/cardputer-ime"
+    [ "$user_manager" = 1 ] && as_user systemctl --user daemon-reload || true
+fi
+
+# The profile may only be edited while fcitx5 is not running.
+if [ "$user_manager" = 1 ]; then
+    as_user systemctl --user stop "$UNIT" 2>/dev/null || true
+fi
+profile=$APP_HOME/.config/fcitx5/profile
+if name_owned && ! { [ -f "$profile" ] && grep -qx "Name=$ENGINE" "$profile"; }; then
+    echo "$PKG: the desktop's fcitx5 is running; not editing $profile." >&2
+    echo "$PKG: add \"$ENGINE\" with fcitx5-configtool, or log out and run: dpkg-reconfigure $PKG" >&2
+else
+    as_user sh "$LIB/fcitx5-cardputer-profile" "$ENGINE" ||
+        echo "$PKG: could not write $profile; add \"$ENGINE\" to it by hand" >&2
+fi
+
+if [ "$user_manager" = 1 ]; then
+    as_user systemctl --user enable "$UNIT"
+    as_user systemctl --user restart "$UNIT"
+    # APPLaunch reconnects by itself, but one started before the session bus
+    # existed (fresh dbus-user-session) has no bus to watch.
+    as_user systemctl --user try-restart APPLaunch.service 2>/dev/null || true
+else
+    # Image build or chroot: enable it for the next boot.
+    wants=$APP_HOME/.config/systemd/user/default.target.wants
+    as_user mkdir -p "$wants"
+    as_user ln -sfn "$UNIT_FILE" "$wants/$UNIT"
+    echo "$PKG: enabled $UNIT for $APP_USER at the next boot"
+fi
+
+if [ "$user_manager" = 1 ] && [ ! -S "$RUNTIME/bus" ]; then
+    echo "$PKG: the session bus of $APP_USER is not running; reboot to start Japanese input" >&2
+fi
+exit 0

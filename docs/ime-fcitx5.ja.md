@@ -78,7 +78,17 @@ getent passwd 1000 | cut -d: -f1
 
 ### 1. fcitx5 と変換エンジンを入れる（実機で実行）
 
-リポジトリの `scripts/ime/` を実機にコピーして実行します。
+**deb パッケージで入れる場合（mozc）**：GitHub の rolling リリースにある `applaunch-fcitx5-mozc_<version>_all.deb` を実機に置き、次のように入れます。`fcitx5`、`fcitx5-mozc`、`dbus-user-session` は apt が依存関係として入れます。`--no-install-recommends` を付けないと、fcitx5 の推奨パッケージ（Qt の設定 GUI など）まで入るので付けてください。
+
+```bash
+sudo apt install --no-install-recommends ./applaunch-fcitx5-mozc_<version>_all.deb
+```
+
+パッケージの postinst が、下のスクリプトと同じ設定を UID 1000 のアカウントに行います（profile の用意、`fcitx5-cardputer.service` の有効化と起動、APPLaunch の再起動）。違いはファイルの置き場所だけで、ヘルパーは `/usr/lib/cardputer-ime/`、ユニットは `/usr/lib/systemd/user/fcitx5-cardputer.service`、デスクトップの自動起動は `/etc/xdg/autostart/fcitx5-cardputer-attach.desktop` に入ります。以前スクリプトで入れていた場合、ホームにあるスクリプト版のユニット・自動起動・ヘルパーは postinst が削除して置き換えます（`~/.config/fcitx5/` はそのまま）。デスクトップの fcitx5 が動いていて profile を編集できなかったときは、デスクトップからログアウトして `sudo dpkg-reconfigure applaunch-fcitx5-mozc` を実行してください。
+
+パッケージは `sh scripts/ime/build_fcitx5_mozc_deb.sh <version> [出力先]` で作れます（アーキテクチャ非依存なので PC で作れます）。
+
+**スクリプトで入れる場合（mozc / anthy / skk）**：リポジトリの `scripts/ime/` を実機にコピーして実行します。
 
 ```bash
 # PC から（SSH の場合）
@@ -358,7 +368,9 @@ sh ext_components/cp0_lvgl/tests/ime/run_lvgl_sim.sh <LVGL 9.5 のディレク�
 
 ## 元に戻す
 
-`<user>` として実行します。
+deb パッケージで入れた場合は `sudo apt remove applaunch-fcitx5-mozc` でサービスが止まり、無効化されます（`~/.config/fcitx5/` は残ります）。fcitx5 本体も不要なら `sudo apt autoremove` を続けて実行します。
+
+スクリプトで入れた場合は、`<user>` として次を実行します。
 
 ```bash
 systemctl --user disable --now fcitx5-cardputer.service
