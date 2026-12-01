@@ -90,37 +90,14 @@ name_owned()
 }
 
 profile="$home/.config/fcitx5/profile"
-if [ -f "$profile" ] && grep -qx "Name=$engine" "$profile"; then
-    echo "==> $profile already lists $engine; keeping it"
-elif name_owned; then
+if name_owned && ! { [ -f "$profile" ] && grep -qx "Name=$engine" "$profile"; }; then
     # fcitx5 rewrites the profile when it exits, so an edit now would be lost.
     echo "!!  Another fcitx5 (the desktop's) is running: not editing $profile."
     echo "!!  Add \"$engine\" with fcitx5-configtool, or log out of the desktop and run this again."
-elif [ -f "$profile" ]; then
-    echo "==> Adding $engine to $profile (backup: profile.bak)"
-    as_user cp "$profile" "$profile.bak"
-    items=$(grep -c '^\[Groups/0/Items/[0-9]*\]$' "$profile" || true)
-    as_user sh -c 'printf "\n[Groups/0/Items/%s]\nName=%s\nLayout=\n" "$2" "$3" >> "$1"' \
-        sh "$profile" "${items:-0}" "$engine"
 else
-    echo "==> Writing $profile (keyboard-us + $engine)"
-    as_user sh -c 'cat > "$1"' sh "$profile" <<EOF
-[Groups/0]
-Name=Default
-Default Layout=us
-DefaultIM=$engine
-
-[Groups/0/Items/0]
-Name=keyboard-us
-Layout=
-
-[Groups/0/Items/1]
-Name=$engine
-Layout=
-
-[GroupOrder]
-0=Default
-EOF
+    # Read by the calling shell, so it also works when the script lives in /root.
+    printf '==> '
+    as_user sh -s -- "$engine" < "$here/fcitx5-cardputer-profile"
 fi
 
 echo "==> Installing $unit, its helpers and the desktop autostart entry"

@@ -1,0 +1,34 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
+# SPDX-License-Identifier: MIT
+#
+# applaunch-fcitx5-mozc prerm: stops and disables the shared fcitx5 of the
+# UID 1000 account on removal. An upgrade keeps it; postinst restarts it.
+# ~/.config/fcitx5 is user data and stays.
+
+set -e
+
+case "$1" in
+remove|deconfigure) ;;
+*) exit 0 ;;
+esac
+
+UNIT=fcitx5-cardputer.service
+APP_UID=1000
+
+entry=$(getent passwd "$APP_UID" || true)
+[ -n "$entry" ] || exit 0
+APP_USER=$(printf '%s' "$entry" | cut -d: -f1)
+APP_HOME=$(printf '%s' "$entry" | cut -d: -f6)
+
+if [ -d /run/systemd/system ] && [ "$(ps -p 1 -o comm= 2>/dev/null)" = "systemd" ] &&
+    runuser -u "$APP_USER" -- env XDG_RUNTIME_DIR="/run/user/$APP_UID" \
+        systemctl --user disable --now "$UNIT" 2>/dev/null; then
+    exit 0
+fi
+# No running user manager: drop the link postinst created.
+link=$APP_HOME/.config/systemd/user/default.target.wants/$UNIT
+if [ -L "$link" ] && [ "$(readlink "$link")" = "/usr/lib/systemd/user/$UNIT" ]; then
+    rm -f "$link"
+fi
+exit 0

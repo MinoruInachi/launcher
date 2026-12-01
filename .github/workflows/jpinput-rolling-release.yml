@@ -1,7 +1,8 @@
 name: Rolling release (feature/jpinput)
 
-# Builds M5CardputerZero-APPLaunch and ZClaw (aarch64, fcitx5 Japanese input)
-# on every push to feature/jpinput and replaces the assets of the `rolling`
+# Builds the applaunch .deb (APPLaunch + AppStore + Calculator + LaunchWizard +
+# ZClaw, aarch64, fcitx5 Japanese input) the same way launcher-build.yml does,
+# on every push to feature/jpinput, and replaces the assets of the `rolling`
 # prerelease. Independent of launcher-build.yml / launcher-release.yml: it never
 # touches launcher-v* tags or the launcher-latest update channel.
 
@@ -11,10 +12,16 @@ on:
     paths:
       - 'projects/APPLaunch/**'
       - 'projects/ZClaw/**'
+      - 'projects/LaunchWizard/**'
+      - 'projects/AppStore'
+      - 'projects/Calculator'
       - 'ext_components/**'
       - 'SDK'
       - '.gitmodules'
       - 'scripts/ime/**'
+      - 'scripts/build_cardputerzero_release_local.sh'
+      - 'scripts/cardputer_adb_hotplug.c'
+      - 'scripts/debian_packager.py'
       - '.github/workflows/jpinput-rolling-release.yml'
   workflow_dispatch:
 
@@ -29,6 +36,7 @@ concurrency:
 env:
   ROLLING_TAG: rolling
   ROLLING_BRANCH: feature/jpinput
+  UPSTREAM_URL: https://github.com/CardputerZero/launcher.git
 
 jobs:
   build:
@@ -41,22 +49,39 @@ jobs:
       with:
         persist-credentials: false
 
+    # Base the version on the newest official release so dpkg orders the
+    # rolling package just above it: 0.6.111 < 0.6.111+jpinput.N < 0.6.112.
+    # Devices then do not see this build as a downgrade, and the launcher
+    # updater (which only offers strictly newer official packages) replaces it
+    # with the next official release, not with the one it was based on.
     - name: Resolve version
       id: version
       run: |
         set -euo pipefail
-        base="$(sed -nE 's/^DEFAULT_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' scripts/debian_packager.py | head -n1)"
-        version="${base:-0.0.0}-jpinput.${GITHUB_RUN_NUMBER}"
-        echo "version=${version}" >> "${GITHUB_OUTPUT}"
-        echo "Building ${version} from ${GITHUB_SHA}"
+        base="$(git ls-remote --tags --refs "${UPSTREAM_URL}" 'launcher-v*' \
+          | sed -nE 's#.*refs/tags/launcher-v([0-9]+\.[0-9]+\.[0-9]+)$#\1#p' \
+          | sort -V | tail -n1 || true)"
+        if [ -z "${base}" ]; then
+          base="$(sed -nE 's/^DEFAULT_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' scripts/debian_packager.py | head -n1)"
+          echo "warning: no upstream release tag found; using ${base:-0.0.0}" >&2
+        fi
+        base="${base:-0.0.0}"
+        # Debian package version (+ sorts after the bare release) and the
+        # semantic version compiled into APPLaunch (its regex rejects +).
+        echo "version=${base}+jpinput.${GITHUB_RUN_NUMBER}" >> "${GITHUB_OUTPUT}"
+        echo "app_version=${base}-jpinput.${GITHUB_RUN_NUMBER}" >> "${GITHUB_OUTPUT}"
+        echo "Building ${base}+jpinput.${GITHUB_RUN_NUMBER} from ${GITHUB_SHA}"
 
-    - name: Initialize SDK submodule
-      run: git submodule update --init --depth=1 SDK
+    - name: Initialize submodules (SDK + AppStore + Calculator)
+      run: |
+        git submodule update --init --depth=1 SDK
+        git submodule update --init --depth=1 projects/AppStore
+        git submodule update --init --depth=1 projects/Calculator
 
     - name: Install cross-compilation toolchain
       run: |
         sudo apt-get update
-        sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
+        sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu dpkg-dev \
           libfreetype-dev libpng-dev
 
     - name: Install Python build dependencies
@@ -104,35 +129,40 @@ jobs:
         EOF
         chmod +x "$RUNNER_TEMP/bin/scons-path"
 
-    - name: Build APPLaunch (cross-compile aarch64)
+    # Same script as launcher-build.yml: builds the five projects, bundles
+    # them into projects/APPLaunch/dist and packages applaunch_<ver>_arm64.deb.
+    - name: Build applaunch .deb (cross-compile aarch64)
       run: |
-        cd projects/APPLaunch
-        rm -rf build dist
-        export CardputerZero=y CONFIG_REPO_AUTOMATION=y
-        export APPLAUNCH_VERSION="${{ steps.version.outputs.version }}"
-        export APPLAUNCH_CHANNEL=rolling
-        export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
-        "$RUNNER_TEMP/bin/scons-path" -j"$(nproc)"
-        file dist/M5CardputerZero-APPLaunch | grep -q 'ARM aarch64'
-
-    - name: Build ZClaw (cross-compile aarch64)
-      run: |
-        cd projects/ZClaw
-        rm -rf build dist
-        export CardputerZero=y CONFIG_REPO_AUTOMATION=y
-        "$RUNNER_TEMP/bin/scons-path" -j"$(nproc)"
-        file dist/ZClaw | grep -q 'ARM aarch64'
+        set -euo pipefail
+        SCONS="$RUNNER_TEMP/bin/scons-path" \
+          OUTPUT_DIR="$GITHUB_WORKSPACE/deb" \
+          APPLAUNCH_VERSION="${{ steps.version.outputs.app_version }}" \
+          APPLAUNCH_CHANNEL=rolling \
+          scripts/build_cardputerzero_release_local.sh \
+            "${{ steps.version.outputs.version }}" m5stack1
+        file projects/APPLaunch/dist/M5CardputerZero-APPLaunch | grep -q 'ARM aarch64'
+        file projects/ZClaw/dist/ZClaw | grep -q 'ARM aarch64'
 
     - name: Collect assets
       run: |
         set -euo pipefail
         mkdir -p assets
+        package="$(find deb -maxdepth 1 -type f -name 'applaunch_*_arm64.deb' ! -name applaunch_arm64.deb -print)"
+        test "$(printf '%s\n' "${package}" | sed '/^$/d' | wc -l)" -eq 1
+        test "$(dpkg-deb -f "${package}" Version)" = "${{ steps.version.outputs.version }}"
+        # The file is named <version>-<revision>; publish it under the package
+        # Version so the release notes can name it.
+        cp "${package}" "assets/applaunch_${{ steps.version.outputs.version }}_arm64.deb"
         cp projects/APPLaunch/dist/M5CardputerZero-APPLaunch assets/
         cp projects/ZClaw/dist/ZClaw assets/
         # Resource tree installed as /usr/share/APPLaunch (icons such as
         # share/images/memo_100.png, fonts, .desktop files, ...).
         tar -C projects/APPLaunch/dist -czf assets/APPLaunch-resources.tar.gz APPLaunch
         tar -czf assets/ime-fcitx5-setup.tar.gz -C scripts ime
+        # fcitx5 + mozc setup as a package (architecture: all).
+        sh scripts/ime/build_fcitx5_mozc_deb.sh "${{ steps.version.outputs.version }}" assets
+        dpkg-deb -f "assets/applaunch-fcitx5-mozc_${{ steps.version.outputs.version }}_all.deb" Version \
+          | grep -qx "${{ steps.version.outputs.version }}"
         (cd assets && sha256sum * > SHA256SUMS)
         ls -l assets
 
@@ -183,10 +213,16 @@ jobs:
 
         | File | Install to |
         |---|---|
+        | \`applaunch_${VERSION}_arm64.deb\` | \`sudo apt install ./applaunch_${VERSION}_arm64.deb\` (whole launcher package, recommended) |
         | \`M5CardputerZero-APPLaunch\` | \`/usr/share/APPLaunch/bin/\` |
         | \`ZClaw\` | \`/usr/share/APPLaunch/bin/\` |
         | \`APPLaunch-resources.tar.gz\` | extract the \`APPLaunch/\` tree over \`/usr/share/APPLaunch/\` |
-        | \`ime-fcitx5-setup.tar.gz\` | fcitx5 setup (\`sh ime/install_fcitx5_ime.sh mozc\`) |
+        | \`applaunch-fcitx5-mozc_${VERSION}_all.deb\` | fcitx5 + mozc setup: \`sudo apt install --no-install-recommends ./applaunch-fcitx5-mozc_${VERSION}_all.deb\` |
+        | \`ime-fcitx5-setup.tar.gz\` | fcitx5 setup by script, also for anthy / skk (\`sh ime/install_fcitx5_ime.sh mozc\`) |
+
+        The .deb is versioned just above the official release it is based on;
+        the launcher's own updater replaces it with the next official release.
+        Japanese input needs applaunch-fcitx5-mozc (or the setup script) once.
 
         See \`docs/ime-fcitx5.ja.md\` for the full procedure. This release is
         replaced on every push; it is not an official CardputerZero release.
