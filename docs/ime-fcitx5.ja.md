@@ -78,17 +78,31 @@ getent passwd 1000 | cut -d: -f1
 
 ### 1. fcitx5 と変換エンジンを入れる（実機で実行）
 
-**deb パッケージで入れる場合（mozc）**：GitHub の rolling リリースにある `applaunch-fcitx5-mozc_<version>_all.deb` を実機に置き、次のように入れます。`fcitx5`、`fcitx5-mozc`、`dbus-user-session` は apt が依存関係として入れます。`--no-install-recommends` を付けないと、fcitx5 の推奨パッケージ（Qt の設定 GUI など）まで入るので付けてください。
+**deb パッケージで入れる場合**：GitHub の rolling リリースに、変換エンジンごとのパッケージがあります。使うエンジンのパッケージを1つ選んで実機に置き、次のように入れます。
+
+| パッケージ | エンジン | 依存関係で入るもの |
+|---|---|---|
+| `applaunch-fcitx5-mozc_<version>_all.deb` | mozc | `fcitx5`、`fcitx5-mozc`、`dbus-user-session` |
+| `applaunch-fcitx5-anthy_<version>_all.deb` | anthy | `fcitx5`、`fcitx5-anthy`、`dbus-user-session` |
+| `applaunch-fcitx5-skk_<version>_all.deb` | skk | `fcitx5`、`fcitx5-skk`、`skkdic`、`dbus-user-session` |
+
+エンジンの違いは、下の「エンジンの選び方」の表を参照してください。`--no-install-recommends` を付けないと、fcitx5 の推奨パッケージ（Qt の設定 GUI など）まで入るので付けてください。
 
 ```bash
 sudo apt install --no-install-recommends ./applaunch-fcitx5-mozc_<version>_all.deb
 ```
 
-パッケージの postinst が、下のスクリプトと同じ設定を UID 1000 のアカウントに行います（profile の用意、`fcitx5-cardputer.service` の有効化と起動、APPLaunch の再起動）。違いはファイルの置き場所だけで、ヘルパーは `/usr/lib/cardputer-ime/`、ユニットは `/usr/lib/systemd/user/fcitx5-cardputer.service`、デスクトップの自動起動は `/etc/xdg/autostart/fcitx5-cardputer-attach.desktop` に入ります。以前スクリプトで入れていた場合、ホームにあるスクリプト版のユニット・自動起動・ヘルパーは postinst が削除して置き換えます（`~/.config/fcitx5/` はそのまま）。デスクトップの fcitx5 が動いていて profile を編集できなかったときは、デスクトップからログアウトして `sudo dpkg-reconfigure applaunch-fcitx5-mozc` を実行してください。
+3つのパッケージは同じファイルと同じサービスを持つため、同時には1つしか入れられません（どれも仮想パッケージ `applaunch-fcitx5-ime` を Provides・Conflicts・Replaces しています）。別のエンジンのパッケージを `apt install` すると、apt が今のパッケージを自動で削除して入れ替えます。`dpkg -i` では競合エラーになるので、`apt install` を使ってください。
 
-パッケージは `sh scripts/ime/build_fcitx5_mozc_deb.sh <version> [出力先]` で作れます（アーキテクチャ非依存なので PC で作れます）。
+- 入れ替えたとき、profile がパッケージで作った形のまま（keyboard-us とエンジン1つ）であれば、エンジンも新しいものに差し替わります。Ctrl+Space で新しいエンジンに切り替わります。
+- profile を自分で編集していた場合（デスクトップで使っている設定など）は、新しいエンジンを末尾に追加するだけです。fcitx5 の設定ツールで並べ替えてください。
+- 前のエンジン本体（`fcitx5-mozc` など）は残ります。不要なら `sudo apt autoremove` で削除できます。
 
-**スクリプトで入れる場合（mozc / anthy / skk）**：リポジトリの `scripts/ime/` を実機にコピーして実行します。
+パッケージの postinst が、下のスクリプトと同じ設定を UID 1000 のアカウントに行います（profile の用意、`fcitx5-cardputer.service` の有効化と起動、APPLaunch の再起動）。違いはファイルの置き場所だけで、ヘルパーは `/usr/lib/cardputer-ime/`、ユニットは `/usr/lib/systemd/user/fcitx5-cardputer.service`、デスクトップの自動起動は `/etc/xdg/autostart/fcitx5-cardputer-attach.desktop` に入ります。以前スクリプトで入れていた場合、ホームにあるスクリプト版のユニット・自動起動・ヘルパーは postinst が削除して置き換えます（`~/.config/fcitx5/` はそのまま）。デスクトップの fcitx5 が動いていて profile を編集できなかったときは、デスクトップからログアウトして `sudo dpkg-reconfigure applaunch-fcitx5-<エンジン>` を実行してください。
+
+パッケージは `sh scripts/ime/build_fcitx5_ime_deb.sh <mozc|anthy|skk> <version> [出力先]` で作れます（アーキテクチャ非依存なので PC で作れます）。
+
+**スクリプトで入れる場合**：リポジトリの `scripts/ime/` を実機にコピーして実行します。
 
 ```bash
 # PC から（SSH の場合）
@@ -104,7 +118,9 @@ ADB などで root のシェルから実行しても構いません。その場�
 1. `apt-get install --no-install-recommends fcitx5 fcitx5-mozc dbus-user-session`（GTK/Qt 用フロントエンドや設定 GUI は入れません）
 2. `<user>` のホームの `~/.config/fcitx5/profile` を用意する
    - ファイルがなければ「keyboard-us + mozc」の入力メソッドグループを書き込む
-   - すでにあれば（デスクトップで使っている設定など）上書きせず、mozc が入っていなければ項目を追加する（元のファイルは `profile.bak` に退避）
+   - スクリプトやパッケージが作った形（keyboard-us と mozc・anthy・skk のどれか1つ）のままなら、そのエンジンを指定したエンジンに差し替える（別のエンジンで再実行したとき）
+   - それ以外の profile（デスクトップで使っている設定など）は上書きせず、指定したエンジンが入っていなければ項目を追加する
+   - 編集するときは元のファイルを `profile.bak` に退避する
    - デスクトップの fcitx5 が動作中のときは編集しない（fcitx5 は終了時に profile を書き戻すため）。その場合は fcitx5 の設定ツールで mozc を追加する
 3. 次のファイルを配置して、`fcitx5-cardputer.service` を `<user>` のユーザーサービスとして有効化・起動
    - `~/.config/systemd/user/fcitx5-cardputer.service`
@@ -133,7 +149,7 @@ ADB などで root のシェルから実行しても構いません。その場�
 sudo apt install ./applaunch_<version>_arm64.deb
 ```
 
-インストールすると、公式版の `applaunch` パッケージが置き換わり、APPLaunch が再起動します。設定ファイルや保存データはそのまま残ります。1. の `applaunch-fcitx5-mozc` と同時に入れても構いません。
+インストールすると、公式版の `applaunch` パッケージが置き換わり、APPLaunch が再起動します。設定ファイルや保存データはそのまま残ります。1. の `applaunch-fcitx5-*` パッケージと同時に入れても構いません。
 
 ```bash
 sudo apt install --no-install-recommends ./applaunch_<version>_arm64.deb ./applaunch-fcitx5-mozc_<version>_all.deb
@@ -393,7 +409,7 @@ APPLaunch を deb パッケージで入れた場合は、公式リリースの `
 sudo apt install --allow-downgrades ./applaunch_0.6.111_arm64.deb
 ```
 
-fcitx5 を deb パッケージで入れた場合は `sudo apt remove applaunch-fcitx5-mozc` でサービスが止まり、無効化されます（`~/.config/fcitx5/` は残ります）。fcitx5 本体も不要なら `sudo apt autoremove` を続けて実行します。
+fcitx5 を deb パッケージで入れた場合は `sudo apt remove applaunch-fcitx5-mozc`（anthy・skk の場合はそのパッケージ名）でサービスが止まり、無効化されます（`~/.config/fcitx5/` は残ります）。fcitx5 本体も不要なら `sudo apt autoremove` を続けて実行します。
 
 スクリプトで入れた場合は、`<user>` として次を実行します。
 

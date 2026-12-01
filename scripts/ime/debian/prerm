@@ -2,8 +2,10 @@
 # SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
 # SPDX-License-Identifier: MIT
 #
-# applaunch-fcitx5-mozc prerm: stops and disables the shared fcitx5 of the
-# UID 1000 account on removal. An upgrade keeps it; postinst restarts it.
+# applaunch-fcitx5-{mozc,anthy,skk} prerm: stops and disables the shared
+# fcitx5 of the UID 1000 account on removal, including when it is removed in
+# favour of another engine's package (whose postinst starts it again). An
+# upgrade keeps it; postinst restarts it.
 # ~/.config/fcitx5 is user data and stays.
 
 set -e

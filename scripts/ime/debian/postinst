@@ -2,19 +2,20 @@
 # SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
 # SPDX-License-Identifier: MIT
 #
-# applaunch-fcitx5-mozc postinst: sets up the shared fcitx5 for the UID 1000
-# account that runs APPLaunch (its name differs per device), the same way
-# install_fcitx5_ime.sh does, with the files installed system-wide.
+# applaunch-fcitx5-@ENGINE@ postinst (template: build_fcitx5_ime_deb.sh
+# replaces @ENGINE@ with mozc, anthy or skk): sets up the shared fcitx5 for the
+# UID 1000 account that runs APPLaunch (its name differs per device), the same
+# way install_fcitx5_ime.sh does, with the files installed system-wide.
 
 set -e
 
 [ "$1" = configure ] || exit 0
 
-PKG=applaunch-fcitx5-mozc
+PKG=applaunch-fcitx5-@ENGINE@
 UNIT=fcitx5-cardputer.service
 UNIT_FILE=/usr/lib/systemd/user/$UNIT
 LIB=/usr/lib/cardputer-ime
-ENGINE=mozc
+ENGINE=@ENGINE@
 APP_UID=1000
 
 entry=$(getent passwd "$APP_UID" || true)
