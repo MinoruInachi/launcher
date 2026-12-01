@@ -124,7 +124,26 @@ ADB などで root のシェルから実行しても構いません。その場�
 
 512MB の機種なので、mozc を使う場合は `free -m` で空きメモリを確認してください。
 
-### 2. APPLaunch をビルドする（PC でクロスコンパイル）
+### 2. 日本語入力対応の APPLaunch を入れる（deb パッケージ）
+
+このリポジトリの GitHub の Releases にある `rolling`（`feature/jpinput` に push するたびに作り直されるプレリリース）から、`applaunch_<version>_arm64.deb` を実機にダウンロードして入れます。公式リリースの `applaunch` パッケージと同じ構成（APPLaunch、AppStore、Calculator、LaunchWizard、ZClaw）で、日本語入力と Memo が入っています。
+
+```bash
+# 実機で（<user> として）
+sudo apt install ./applaunch_<version>_arm64.deb
+```
+
+インストールすると、公式版の `applaunch` パッケージが置き換わり、APPLaunch が再起動します。設定ファイルや保存データはそのまま残ります。1. の `applaunch-fcitx5-mozc` と同時に入れても構いません。
+
+```bash
+sudo apt install --no-install-recommends ./applaunch_<version>_arm64.deb ./applaunch-fcitx5-mozc_<version>_all.deb
+```
+
+バージョンは `<公式の最新版>+jpinput.<番号>`（例：`0.6.111+jpinput.12`）です。公式の 0.6.111 よりは新しく、次の公式版 0.6.112 よりは古い扱いになります。そのため、公式の新しい版が出ると、ランチャーの更新機能（設定 → System → Software）はそれを更新として表示します。更新すると日本語入力のない公式版に置き換わるので、日本語入力を使い続けるときは更新せず、新しい rolling の deb を入れてください。
+
+deb を使う場合は、次の 3. と 4. は不要です。5. の動作確認に進んでください。
+
+### 3. 自分でビルドする場合：APPLaunch をビルドする（PC でクロスコンパイル）
 
 ```bash
 # この変更を含むブランチ（feature/jpinput）をチェックアウトした状態で
@@ -139,7 +158,7 @@ scons -j8
 
 実機上でビルドする場合は、`projects/APPLaunch` で `scons distclean && scons -j4` を実行します（`config_defaults.mk` が使われます）。
 
-### 3. 実機に入れ替える
+### 4. 自分でビルドする場合：実機に入れ替える
 
 **`scons push` を使う場合**：`projects/APPLaunch/setup.ini` を実機に合わせてから `scons push` を実行します。`dist/` が転送され、`/usr/share/APPLaunch` への配置と APPLaunch の再起動まで自動で行われます。upstream の `setup.ini` は `pi` / パスワード `pi` 前提なので、次の箇所を書き換えてください。
 
@@ -175,7 +194,7 @@ ZClaw も日本語入力を使う場合は、`projects/ZClaw` で同じように
 
 > 公式リリースによる APPLaunch の自動更新が走ると、差し替えたバイナリは上書きされます。
 
-### 4. 動作確認
+### 5. 動作確認
 
 `systemctl --user` と `journalctl --user` は `<user>` として実行します（root のシェルからは `runuser -u <user> -- env XDG_RUNTIME_DIR=/run/user/1000 journalctl --user -u APPLaunch -b` のようにします）。
 
@@ -368,7 +387,13 @@ sh ext_components/cp0_lvgl/tests/ime/run_lvgl_sim.sh <LVGL 9.5 のディレク�
 
 ## 元に戻す
 
-deb パッケージで入れた場合は `sudo apt remove applaunch-fcitx5-mozc` でサービスが止まり、無効化されます（`~/.config/fcitx5/` は残ります）。fcitx5 本体も不要なら `sudo apt autoremove` を続けて実行します。
+APPLaunch を deb パッケージで入れた場合は、公式リリースの `applaunch_<version>_arm64.deb`（CardputerZero/launcher の Releases）を入れ直します。rolling 版より古いバージョンを入れることになるので、`--allow-downgrades` が必要です。
+
+```bash
+sudo apt install --allow-downgrades ./applaunch_0.6.111_arm64.deb
+```
+
+fcitx5 を deb パッケージで入れた場合は `sudo apt remove applaunch-fcitx5-mozc` でサービスが止まり、無効化されます（`~/.config/fcitx5/` は残ります）。fcitx5 本体も不要なら `sudo apt autoremove` を続けて実行します。
 
 スクリプトで入れた場合は、`<user>` として次を実行します。
 
