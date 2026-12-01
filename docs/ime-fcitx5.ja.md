@@ -92,6 +92,8 @@ getent passwd 1000 | cut -d: -f1
 sudo apt install --no-install-recommends ./applaunch-fcitx5-mozc_<version>_all.deb
 ```
 
+deb をホームディレクトリに置いて実行すると、`Notice: Download is performed unsandboxed as root as file '...' couldn't be accessed by user '_apt'.` と表示されることがあります。apt がファイルを読むのに使う `_apt` ユーザーが、ホームディレクトリを読めないためです。この場合 apt は root で読み込んで処理を続けるので、インストールには影響しません。表示を避けたい場合は、deb を `/tmp` などに置いてから実行してください（`applaunch` 本体の deb も同様です）。
+
 3つのパッケージは同じファイルと同じサービスを持つため、同時には1つしか入れられません（どれも仮想パッケージ `applaunch-fcitx5-ime` を Provides・Conflicts・Replaces しています）。別のエンジンのパッケージを `apt install` すると、apt が今のパッケージを自動で削除して入れ替えます。`dpkg -i` では競合エラーになるので、`apt install` を使ってください。
 
 - 入れ替えたとき、profile がパッケージで作った形のまま（keyboard-us とエンジン1つ）であれば、エンジンも新しいものに差し替わります。Ctrl+Space で新しいエンジンに切り替わります。
