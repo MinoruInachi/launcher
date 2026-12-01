@@ -159,10 +159,13 @@ jobs:
         # share/images/memo_100.png, fonts, .desktop files, ...).
         tar -C projects/APPLaunch/dist -czf assets/APPLaunch-resources.tar.gz APPLaunch
         tar -czf assets/ime-fcitx5-setup.tar.gz -C scripts ime
-        # fcitx5 + mozc setup as a package (architecture: all).
-        sh scripts/ime/build_fcitx5_mozc_deb.sh "${{ steps.version.outputs.version }}" assets
-        dpkg-deb -f "assets/applaunch-fcitx5-mozc_${{ steps.version.outputs.version }}_all.deb" Version \
-          | grep -qx "${{ steps.version.outputs.version }}"
+        # fcitx5 setup as packages, one per engine (architecture: all; only one
+        # of them can be installed).
+        for engine in mozc anthy skk; do
+          sh scripts/ime/build_fcitx5_ime_deb.sh "${engine}" "${{ steps.version.outputs.version }}" assets
+          dpkg-deb -f "assets/applaunch-fcitx5-${engine}_${{ steps.version.outputs.version }}_all.deb" Version \
+            | grep -qx "${{ steps.version.outputs.version }}"
+        done
         (cd assets && sha256sum * > SHA256SUMS)
         ls -l assets
 
@@ -218,11 +221,15 @@ jobs:
         | \`ZClaw\` | \`/usr/share/APPLaunch/bin/\` |
         | \`APPLaunch-resources.tar.gz\` | extract the \`APPLaunch/\` tree over \`/usr/share/APPLaunch/\` |
         | \`applaunch-fcitx5-mozc_${VERSION}_all.deb\` | fcitx5 + mozc setup: \`sudo apt install --no-install-recommends ./applaunch-fcitx5-mozc_${VERSION}_all.deb\` |
-        | \`ime-fcitx5-setup.tar.gz\` | fcitx5 setup by script, also for anthy / skk (\`sh ime/install_fcitx5_ime.sh mozc\`) |
+        | \`applaunch-fcitx5-anthy_${VERSION}_all.deb\` | fcitx5 + Anthy setup (lighter; same command) |
+        | \`applaunch-fcitx5-skk_${VERSION}_all.deb\` | fcitx5 + SKK setup (lightest, SKK key operation; same command) |
+        | \`ime-fcitx5-setup.tar.gz\` | fcitx5 setup by script (\`sh ime/install_fcitx5_ime.sh mozc\`) |
 
         The .deb is versioned just above the official release it is based on;
         the launcher's own updater replaces it with the next official release.
-        Japanese input needs applaunch-fcitx5-mozc (or the setup script) once.
+        Japanese input needs one applaunch-fcitx5-* package (or the setup
+        script) once. The three packages are mutually exclusive: installing one
+        replaces the other.
 
         See \`docs/ime-fcitx5.ja.md\` for the full procedure. This release is
         replaced on every push; it is not an official CardputerZero release.

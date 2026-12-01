@@ -2,32 +2,61 @@
 # SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
 # SPDX-License-Identifier: MIT
 #
-# Makes sure ~/.config/fcitx5/profile lists the given engine (mozc, anthy,
+# Makes sure ~/.config/fcitx5/profile uses the given engine (mozc, anthy,
 # skk). Run as the user that owns the profile, while no fcitx5 of that user is
 # running: fcitx5 rewrites the profile when it exits, so an edit made while it
-# runs is lost. Used by install_fcitx5_ime.sh and the applaunch-fcitx5-mozc
-# package.
+# runs is lost. Used by install_fcitx5_ime.sh and the applaunch-fcitx5-*
+# packages.
 #
 # - no profile: write a keyboard-us + <engine> input method group
-# - a profile without the engine (e.g. the desktop's): append the engine to
-#   the first group and keep the rest (backup: profile.bak)
+# - the profile this script writes (one group: keyboard-us + one of mozc,
+#   anthy, skk), with another engine: switch it to <engine>, so changing the
+#   package or rerunning the installer with another engine changes what
+#   Ctrl+Space selects
+# - any other profile without the engine (e.g. the desktop's): append the
+#   engine to the first group and keep the rest
 # - a profile that already lists it: leave it alone
+# Every edit keeps the previous file as profile.bak.
 
 set -eu
 
 engine=${1:?usage: $0 ENGINE}
 dir=${HOME:?HOME is not set}/.config/fcitx5
 profile=$dir/profile
+engines="mozc anthy skk"
 
 if [ -f "$profile" ] && grep -qx "Name=$engine" "$profile"; then
     echo "$profile already lists $engine; keeping it"
     exit 0
 fi
 
+# The engine of a profile in the shape written below, or nothing. fcitx5 adds
+# comments when it rewrites the file, so only the sections and keys count.
+own_engine()
+{
+    [ "$(grep -c '^\[Groups/[0-9]*\]$' "$profile")" -eq 1 ] || return 0
+    [ "$(grep -c '^\[Groups/0/Items/[0-9]*\]$' "$profile")" -eq 2 ] || return 0
+    names=$(awk '/^\[/ { item = /^\[Groups\/0\/Items\/[0-9]+\]$/ }
+                 item && /^Name=/ { print substr($0, 6) }' "$profile")
+    printf '%s\n' "$names" | grep -qx keyboard-us || return 0
+    other=$(printf '%s\n' "$names" | grep -vx keyboard-us || true)
+    for known in $engines; do
+        [ "$other" = "$known" ] && printf '%s\n' "$known" && return 0
+    done
+    return 0
+}
+
 mkdir -p "$dir"
 if [ -f "$profile" ]; then
-    echo "Adding $engine to $profile (backup: profile.bak)"
     cp "$profile" "$profile.bak"
+    old=$(own_engine)
+    if [ -n "$old" ]; then
+        echo "Switching $profile from $old to $engine (backup: profile.bak)"
+        sed -e "s/^Name=$old\$/Name=$engine/" -e "s/^DefaultIM=$old\$/DefaultIM=$engine/" \
+            "$profile.bak" > "$profile"
+        exit 0
+    fi
+    echo "Adding $engine to $profile (backup: profile.bak)"
     items=$(grep -c '^\[Groups/0/Items/[0-9]*\]$' "$profile" || true)
     printf '\n[Groups/0/Items/%s]\nName=%s\nLayout=\n' "${items:-0}" "$engine" >> "$profile"
     exit 0
