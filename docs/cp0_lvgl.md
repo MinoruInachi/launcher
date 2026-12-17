@@ -65,7 +65,7 @@ runner 在一个进程中只允许成功运行一次。流程为：`lv_init` -> 
 
 ### 文本输入与日语输入
 
-`cp0_text_input.hpp` 中的 `cp0::TextInput` 把 `lv_textarea` 绑定到 CP0 键盘：切换到 `KBD_INPUT_CONTEXT_TEXT` 并拦截 LVGL 键盘组路径（`deactivate()` 时恢复），处理普通按键、IME 提交文字、Enter、Backspace、Delete 和方向键；`options.ime = false` 的输入框不使用 fcitx5。请在添加页面自己的 `LV_EVENT_KEYBOARD` 回调之前调用 `attach()`（被消费的按键在此停止传递）。`cp0_ime.h` 提供 fcitx5 桥接（`CONFIG_CP0_LVGL_IME_FCITX5`）和所有应用共用的 “Japanese Input” 设置（`cp0_ime_get_enabled` / `cp0_ime_set_enabled`，配置键 `ime_enabled`）。详见 [`ime-fcitx5.ja.md`](ime-fcitx5.ja.md)。
+`cp0_text_input.hpp` 中的 `cp0::TextInput` 把 `lv_textarea` 绑定到 CP0 键盘：切换到 `KBD_INPUT_CONTEXT_TEXT` 并拦截 LVGL 键盘组路径（`deactivate()` 时恢复），处理普通按键、IME 提交文字、Enter、Backspace、Delete 和方向键，并在光标处内联显示 IME 预编辑文字（`text()` 不包含预编辑文字）；`options.ime = false` 的输入框不使用 fcitx5。请在添加页面自己的 `LV_EVENT_KEYBOARD` 回调之前调用 `attach()`（被消费的按键在此停止传递）。`cp0_ime.h` 提供 fcitx5 桥接（`CONFIG_CP0_LVGL_IME_FCITX5`，自定义输入框可用 `cp0_ime_set_preedit_handler` 自行内联显示预编辑文字）和所有应用共用的 “Japanese Input” 设置（`cp0_ime_get_enabled` / `cp0_ime_set_enabled`，配置键 `ime_enabled`）。详见 [`ime-fcitx5.ja.md`](ime-fcitx5.ja.md)。
 
 ## 3. C ABI 公共接口
 

@@ -51,7 +51,7 @@ Frame hooks: `cp0_lvgl` implements no screen ownership and no UI lock of its own
 
 ### Text input and Japanese input
 
-`cp0_text_input.hpp` provides `cp0::TextInput`, which binds an `lv_textarea` to the CP0 keyboard: it switches to `KBD_INPUT_CONTEXT_TEXT` with the LVGL keypad path intercepted (restored on `deactivate()`), applies typed keys, IME commits, Enter, Backspace, Delete and arrows, and keeps fcitx5 out of fields created with `options.ime = false`. Call `attach()` before adding the page's own `LV_EVENT_KEYBOARD` callback: consumed keys stop there. `cp0_ime.h` exposes the fcitx5 bridge (`CONFIG_CP0_LVGL_IME_FCITX5`) and the shared "Japanese Input" setting (`cp0_ime_get_enabled` / `cp0_ime_set_enabled`, config key `ime_enabled`). See [`ime-fcitx5.ja.md`](ime-fcitx5.ja.md).
+`cp0_text_input.hpp` provides `cp0::TextInput`, which binds an `lv_textarea` to the CP0 keyboard: it switches to `KBD_INPUT_CONTEXT_TEXT` with the LVGL keypad path intercepted (restored on `deactivate()`), applies typed keys, IME commits, Enter, Backspace, Delete and arrows, shows the IME pre-edit inline at the cursor (`text()` leaves it out), and keeps fcitx5 out of fields created with `options.ime = false`. Call `attach()` before adding the page's own `LV_EVENT_KEYBOARD` callback: consumed keys stop there. `cp0_ime.h` exposes the fcitx5 bridge (`CONFIG_CP0_LVGL_IME_FCITX5`; custom fields can draw the pre-edit themselves with `cp0_ime_set_preedit_handler`) and the shared "Japanese Input" setting (`cp0_ime_get_enabled` / `cp0_ime_set_enabled`, config key `ime_enabled`). See [`ime-fcitx5.ja.md`](ime-fcitx5.ja.md).
 
 ## Public C ABI
 

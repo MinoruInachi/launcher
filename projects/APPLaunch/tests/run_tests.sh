@@ -402,6 +402,7 @@ ${CXX:-g++} -std=c++17 -fno-access-control -pthread \
     "$repo_root/ext_components/cp0_lvgl/src/cp0_resource_path_policy.cpp" \
     "$repo_root/ext_components/cp0_lvgl/src/cp0_text_input.cpp" \
     "$repo_root/ext_components/cp0_lvgl/src/cp0_text_input_keys.cpp" \
+    "$repo_root/ext_components/cp0_lvgl/src/cp0_text_input_preedit.cpp" \
     "$test_root/../main/ui/model/memo_model.cpp" \
     "$test_root/../main/ui/page_app/ui_app_memo.cpp" \
     "$test_root/../main/ui/page_app/ui_app_memo_view.cpp" \

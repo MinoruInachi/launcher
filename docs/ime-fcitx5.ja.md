@@ -21,10 +21,12 @@ TCA8418 キーボード ─▶ cp0_lvgl キーキュー ─▶ keypad_read()
                                               │      │ false → そのままページへ
                                               ▼      ▼
                                    ページ（LV_EVENT_KEYBOARD）◀─ CommitString（確定文字）
-                                   lv_layer_top() に未確定文字・候補を描画 ◀─ UpdateClientSideUI
+                                   lv_layer_top() に候補を描画 ◀─ UpdateClientSideUI
+                                   未確定文字は入力欄にインライン表示（cp0::TextInput）
 ```
 
 - fcitx5 の DBus Frontend（`org.fcitx.Fcitx.InputMethod1` / `InputContext1`）に対して入力コンテキストを1つ作ります。`ClientSideInputPanel`（bit 39）を指定し、候補ウィンドウの描画をクライアント側で引き受けます。
+- 未確定文字（変換中の文字）は、`cp0::TextInput` の入力欄ではカーソル位置にインライン表示します（下線付き、変換中の文節は青背景）。候補一覧は画面下部のパネルに出します。`cp0::TextInput` を使わない入力欄では、従来どおり未確定文字も画面下部のパネルに出します。
 - 確定文字は、1文字ずつ `LV_EVENT_KEYBOARD` の `key_item` としてページに渡します（`key_code=0`, `key_state=PRESSED`, `utf8`=1文字, `sym_name="IME_COMMIT"`）。既存のページは `item->utf8` を追記するだけなので、改修は不要です。
 - fcitx5 は `CommitString` を ProcessKeyEvent の応答より先に送ります。クライアントは応答を受け取った直後にシグナルを処理するので、確定文字が後続のキーより後ろにずれることはありません。
 - fcitx5 が起動していない場合は、キーをそのまま通します。fcitx5 が後から起動・再起動した場合も自動で再接続します。
@@ -38,12 +40,13 @@ TCA8418 キーボード ─▶ cp0_lvgl キーキュー ─▶ keypad_read()
 
 | ファイル | 内容 |
 |---|---|
-| `ext_components/cp0_lvgl/include/cp0_ime.h` | 公開 API（抑止、状態取得、ON/OFF 設定） |
+| `ext_components/cp0_lvgl/include/cp0_ime.h` | 公開 API（抑止、状態取得、ON/OFF 設定、未確定文字のインライン表示） |
 | `ext_components/cp0_lvgl/include/cp0_text_input.hpp`, `src/cp0_text_input.cpp` | アプリ向けの文字入力部品 `cp0::TextInput`（textarea と日本語入力を結び付ける） |
 | `ext_components/cp0_lvgl/include/cp0_text_input_keys.hpp`, `src/cp0_text_input_keys.cpp` | キー → 編集操作の対応（純粋関数） |
+| `ext_components/cp0_lvgl/include/cp0_text_input_preedit.hpp`, `src/cp0_text_input_preedit.cpp` | インライン表示する未確定文字の位置計算（純粋関数） |
 | `ext_components/cp0_lvgl/src/cp0_ime_setting.cpp`, `src/cp0_ime_internal.h` | 「Japanese Input」設定の読み書き（全ビルド共通） |
 | `ext_components/cp0_lvgl/src/ime/cp0_fcitx5_client.{hpp,cpp}` | fcitx5 D-Bus クライアント（GIO）。タイムアウト時の再同期もここで行う |
-| `ext_components/cp0_lvgl/src/ime/cp0_ime_fcitx5.cpp` | LVGL 側ブリッジ（フォーカス管理、キー変換、確定文字の配送、候補パネル描画） |
+| `ext_components/cp0_lvgl/src/ime/cp0_ime_fcitx5.cpp` | LVGL 側ブリッジ（フォーカス管理、キー変換、確定文字の配送、未確定文字の受け渡し、候補パネル描画） |
 | `ext_components/cp0_lvgl/src/cp0_ime_util.{h,c}` | キーシンボル・修飾キーの変換、候補の表示範囲計算（純粋関数） |
 | `ext_components/cp0_lvgl/src/cp0_ime_stub.c` | 機能無効時の空実装 |
 | `ext_components/cp0_lvgl/src/cp0_keyboard_deliver.h` | 合成キーをページへ渡す内部 API |
@@ -62,7 +65,7 @@ TCA8418 キーボード ─▶ cp0_lvgl キーキュー ─▶ keypad_read()
 | `scripts/ime/fcitx5-cardputer-run` | サービスの起動処理（別の fcitx5 が動いていれば待機） |
 | `scripts/ime/fcitx5-cardputer-attach`, `fcitx5-cardputer-attach.desktop` | デスクトップへのログイン時に、共有の fcitx5 をそのデスクトップへ接続 |
 | `scripts/ime/install_fcitx5_ime.sh` | 実機用セットアップスクリプト |
-| `ext_components/cp0_lvgl/tests/test_ime_util.c`, `test_text_input_keys.cpp`, `tests/ime/*` | 単体テスト、モック fcitx5、LVGL 結合テスト |
+| `ext_components/cp0_lvgl/tests/test_ime_util.c`, `test_text_input_keys.cpp`, `test_text_input_preedit.cpp`, `tests/ime/*` | 単体テスト、モック fcitx5、LVGL 結合テスト |
 | `projects/APPLaunch/tests/memo_ui/test_memo_ui.cpp` | Memo（`cp0::TextInput`）を実際の LVGL 上で動かすテスト |
 | `projects/APPLaunch/tests/bluetooth_ui/test_bluetooth_ui.cpp` | ペアリング入力での IME 抑止の確認 |
 
@@ -304,6 +307,7 @@ CONFIG_CP0_LVGL_IME_FCITX5=y
 - 文字入力モード（`KBD_INPUT_CONTEXT_TEXT`）への切り替えと、元のモードへの復元（入れ子にしても正しく戻る）
 - 文字の挿入、Enter（改行／確定）、Backspace、Delete、矢印キー（Fn+F/X/Z/C も）、Home/End
 - 日本語入力の確定文字の受け取り（押下だけで届き、離すイベントがない点に対応済み）
+- 未確定文字のインライン表示（カーソル位置に差し込み、下線と変換中の文節の背景色を描く）
 - パスワード欄などでの IME の抑止
 
 ```cpp
@@ -346,7 +350,8 @@ public:
 | `on_key` | なし | 標準の処理より先に呼ばれる。ページのショートカット用。使ったら `true` を返す |
 | `on_submit` | なし | 1行入力で Enter |
 | `on_cancel` | なし | Esc（未設定なら Esc は使わず、ページへ流れる） |
-| `on_change` | なし | キー操作で文字列が変わったとき |
+| `on_change` | なし | キー操作で文字列が変わったとき（未確定文字の変化では呼ばれない） |
+| `preedit_highlight` | `0x3d7eff` | インライン表示で、変換中の文節に敷く背景色 |
 
 守ってほしい決まり：
 
@@ -354,6 +359,7 @@ public:
 - 入力欄が有効な間（`active()` が `true`）は、ページ自身のキーボード処理でキーを扱わない。ページのキー操作は `on_key` に書く。
 - 入力欄を閉じるときは `deactivate()`。ページを破棄するときは `TextInput` のデストラクタ（`detach()`）が後始末をします。
 - 文字の表示には日本語フォント（`NotoSansCJK-Regular.ttf` など）を使う。英字専用のフォントでは、確定した文字が化けます。
+- 入力欄の文字列は `text()` で読む。変換中は未確定文字も textarea に入っているため、`lv_textarea_get_text()` で読むと未確定文字まで含まれます（Memo の保存も `text()` を使います）。
 - `cp0_ime_*` も含め、LVGL スレッドからだけ呼ぶ。
 
 `cp0::TextInput` の実際の使い方は、Memo（`projects/APPLaunch/main/ui/page_app/ui_app_memo*.cpp`）を参考にしてください。
@@ -370,6 +376,23 @@ cp0_ime_get_enabled();       // 設定の Japanese Input（1/0）
 cp0_ime_set_enabled(1);      // 設定を変えて保存（設定サービスがないアプリではそのプロセスだけ）
 cp0_ime_supported();         // このビルドに日本語入力が入っているか
 ```
+
+自前の入力欄で未確定文字をインライン表示したい場合は、文字入力の間だけハンドラを登録します。登録している間、IME は未確定文字をパネルに描かず、ハンドラに渡します（候補一覧はパネルに残ります）。
+
+```c
+static void on_preedit(const cp0_ime_preedit_segment_t *segments, int count,
+                       int cursor, void *user_data)
+{
+    /* count == 0: 未確定文字がなくなった（確定の直前、取り消し、フォーカス喪失）。
+     * segments[i].text をつないだものが未確定文字、segments[i].highlight は
+     * 変換中の文節、cursor はその中のキャレット位置（バイト単位、-1 は末尾）。 */
+}
+
+cp0_ime_set_preedit_handler(on_preedit, my_field);  /* 入力欄に入るとき */
+cp0_ime_clear_preedit_handler(my_field);            /* 出るとき */
+```
+
+確定文字は、ハンドラが `count == 0` で呼ばれた後に `IME_COMMIT` キーとして届きます。ハンドラは LVGL スレッドで呼ばれます。ハンドラの中から `cp0_ime_*` を呼ばないでください。
 
 次の入力欄は、この API で IME を抑止しています。
 
@@ -396,7 +419,8 @@ sh ext_components/cp0_lvgl/tests/ime/run_lvgl_sim.sh <LVGL 9.5 のディレク�
 
 ## 既知の制限
 
-- 未確定文字はインライン表示ではなく、画面下部のパネルに表示されます（入力欄のカーソル位置には出ません）。
+- 未確定文字のインライン表示は、`cp0::TextInput`（または `cp0_ime_set_preedit_handler`）を使う入力欄だけです（今は Memo）。CLI・Python のターミナル、ZClaw のチャットなど、それ以外の入力欄では、未確定文字は画面下部のパネルに表示されます。
+- インライン表示の下線は、文節の区切りを描き分けません。変換中の文節は背景色で区別します。
 - `.desktop` から起動される外部アプリは別プロセスです。日本語入力を使うには、そのアプリも `CONFIG_CP0_LVGL_IME_FCITX5=y` でビルドする必要があります（ZClaw は有効化済み）。LaunchWizard は対象外です。
 - 文字入力モード（`KBD_INPUT_CONTEXT_TEXT`）を使わない独自の入力欄では、IME は動きません。
 - fcitx5 は文字入力モード中のキーをすべて受け取るため、キーごとに D-Bus の往復が1回発生します。

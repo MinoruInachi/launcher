@@ -153,8 +153,8 @@ void UIMemoPage::set_status(std::string message, bool error)
 bool UIMemoPage::persist_editor()
 {
     if (!textarea_) return true;
-    const char *raw = lv_textarea_get_text(textarea_);
-    const std::string text = raw ? raw : "";
+    // input_.text(), not the text area: it leaves out an inline IME pre-edit.
+    const std::string text = input_.text();
     if (text == saved_text_) return true;
 
     if (memo::memo_title(text).empty()) {
