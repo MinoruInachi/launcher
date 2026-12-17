@@ -22,6 +22,12 @@ int cp0_ime_filter_key(const struct key_item *item)
 void cp0_ime_push_suppress(void) {}
 void cp0_ime_pop_suppress(void) {}
 cp0_ime_state_t cp0_ime_get_state(void) { return CP0_IME_STATE_UNAVAILABLE; }
+void cp0_ime_set_preedit_handler(cp0_ime_preedit_handler_t handler, void *user_data)
+{
+    (void)handler;
+    (void)user_data;
+}
+void cp0_ime_clear_preedit_handler(void *user_data) { (void)user_data; }
 void cp0_ime_apply_enabled(int enabled) { (void)enabled; }
 int cp0_ime_supported(void) { return 0; }
 

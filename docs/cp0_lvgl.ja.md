@@ -57,7 +57,7 @@ runner の再描画 (C4): 初回フレームだけが runner の同期的な `lv
 
 ### 文字入力と日本語入力
 
-`cp0_text_input.hpp` の `cp0::TextInput` は、`lv_textarea` を CP0 キーボードに結び付けます。`KBD_INPUT_CONTEXT_TEXT` への切り替えと LVGL キーパッド経路の抑止（`deactivate()` で復元）、文字・IME の確定文字・Enter・Backspace・Delete・矢印キーの処理を行い、`options.ime = false` の欄では fcitx5 を外します。ページ自身の `LV_EVENT_KEYBOARD` コールバックより先に `attach()` してください（使ったキーはそこで止まります）。`cp0_ime.h` は fcitx5 ブリッジ（`CONFIG_CP0_LVGL_IME_FCITX5`）と、全アプリ共通の「Japanese Input」設定（`cp0_ime_get_enabled` / `cp0_ime_set_enabled`、設定キー `ime_enabled`）を提供します。詳しくは [`ime-fcitx5.ja.md`](ime-fcitx5.ja.md) を参照してください。
+`cp0_text_input.hpp` の `cp0::TextInput` は、`lv_textarea` を CP0 キーボードに結び付けます。`KBD_INPUT_CONTEXT_TEXT` への切り替えと LVGL キーパッド経路の抑止（`deactivate()` で復元）、文字・IME の確定文字・Enter・Backspace・Delete・矢印キーの処理、IME の未確定文字のカーソル位置へのインライン表示（`text()` には含まれません）を行い、`options.ime = false` の欄では fcitx5 を外します。ページ自身の `LV_EVENT_KEYBOARD` コールバックより先に `attach()` してください（使ったキーはそこで止まります）。`cp0_ime.h` は fcitx5 ブリッジ（`CONFIG_CP0_LVGL_IME_FCITX5`。独自の入力欄は `cp0_ime_set_preedit_handler` で未確定文字を自分で表示できます）と、全アプリ共通の「Japanese Input」設定（`cp0_ime_get_enabled` / `cp0_ime_set_enabled`、設定キー `ime_enabled`）を提供します。詳しくは [`ime-fcitx5.ja.md`](ime-fcitx5.ja.md) を参照してください。
 
 ## 公開 C ABI
 
