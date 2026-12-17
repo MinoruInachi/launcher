@@ -6,7 +6,9 @@
 
 /* LVGL side of the fcitx5 bridge: decides when the IME is focused, turns
  * key_item events into ProcessKeyEvent calls, delivers commits to the page
- * and draws the pre-edit / candidate panel on lv_layer_top(). */
+ * and draws the pre-edit / candidate panel on lv_layer_top(). A text field
+ * that registered a pre-edit handler gets the pre-edit to draw inline; the
+ * panel then shows only the candidates. */
 
 #include "cp0_ime.h"
 #include "../cp0_ime_internal.h"
@@ -91,6 +93,11 @@ struct Runtime
     bool composing_im = false;
     std::string im_badge = "A";
     PanelState panel;
+
+    /* Inline pre-edit: the registered field and what it was last given. */
+    cp0_ime_preedit_handler_t preedit_handler = nullptr;
+    void *preedit_user = nullptr;
+    std::string delivered_preedit;
 
     const lv_font_t *font = nullptr;
     lv_font_t *owned_font = nullptr;
@@ -246,7 +253,7 @@ void fill_preedit_row()
         any = true;
     }
     for (const auto &segment : rt->panel.preedit) {
-        if (segment.text.empty()) continue;
+        if (segment.text.empty() || rt->preedit_handler) continue; /* drawn inline */
         const bool highlight = segment.format & CP0_IME_FORMAT_HIGHLIGHT;
         lv_obj_t *label = make_text(rt->preedit_row, segment.text, kText);
         if (highlight) {
@@ -319,10 +326,44 @@ void fill_candidate_row()
     if (!aux_down.empty()) make_text(rt->candidate_row, aux_down, kDim);
 }
 
+bool blank(const std::vector<TextSegment> &segments)
+{
+    for (const auto &segment : segments)
+        if (!segment.text.empty()) return false;
+    return true;
+}
+
+/* Hands the current pre-edit (or its end) to the inline field, once per change. */
+void deliver_preedit(bool clear = false)
+{
+    if (!rt->preedit_handler) return;
+    std::vector<cp0_ime_preedit_segment_t> segments;
+    std::string key;
+    if (rt->focused && !clear) {
+        for (const auto &segment : rt->panel.preedit) {
+            if (segment.text.empty()) continue;
+            const int highlight = (segment.format & CP0_IME_FORMAT_HIGHLIGHT) ? 1 : 0;
+            segments.push_back({segment.text.c_str(), highlight});
+            key += std::to_string(highlight) + ":" + segment.text + '\0';
+        }
+    }
+    const int cursor = segments.empty() ? -1 : rt->panel.preedit_cursor;
+    if (!segments.empty()) key = std::to_string(cursor) + '\0' + key;
+    if (key == rt->delivered_preedit) return;
+    rt->delivered_preedit = key;
+    rt->preedit_handler(segments.data(), static_cast<int>(segments.size()), cursor,
+                        rt->preedit_user);
+}
+
 void render()
 {
     if (!rt) return;
-    const bool show_panel = rt->focused && !rt->panel.empty();
+    deliver_preedit();
+    const bool panel_has_content =
+        rt->preedit_handler ? !(blank(rt->panel.aux_up) && blank(rt->panel.aux_down) &&
+                                rt->panel.candidates.empty())
+                            : !rt->panel.empty();
+    const bool show_panel = rt->focused && panel_has_content;
     const bool show_badge = rt->focused && !env_disabled("CP0_IME_BADGE");
     if (!show_panel && !show_badge && !rt->panel_obj && !rt->badge) return;
     ensure_ui();
@@ -383,6 +424,7 @@ void deliver_codepoint(uint32_t codepoint)
 void deliver_commit(const std::string &text)
 {
     if (!rt->focused) return; /* never type into a page that left text mode */
+    deliver_preedit(true);    /* the inline pre-edit gives way to the commit */
     const char *cursor = text.c_str();
     while (*cursor) {
         uint32_t codepoint = 0;
@@ -516,6 +558,7 @@ extern "C" void cp0_ime_init(void)
 extern "C" void cp0_ime_deinit(void)
 {
     if (!rt) return;
+    deliver_preedit(true); /* an inline field must not keep a dead composition */
     Runtime *runtime = rt;
     if (runtime->timer) lv_timer_delete(runtime->timer);
     runtime->timer = nullptr;
@@ -558,6 +601,23 @@ extern "C" int cp0_ime_filter_key(const struct key_item *item)
         render();
     }
     return result == Fcitx5Client::KeyResult::Handled ? 1 : 0;
+}
+
+extern "C" void cp0_ime_set_preedit_handler(cp0_ime_preedit_handler_t handler, void *user_data)
+{
+    if (!rt) return;
+    if (rt->preedit_handler == handler && rt->preedit_user == user_data) return;
+    deliver_preedit(true); /* the previous field drops what it showed */
+    rt->preedit_handler = handler;
+    rt->preedit_user = handler ? user_data : nullptr;
+    rt->delivered_preedit.clear();
+    render();
+}
+
+extern "C" void cp0_ime_clear_preedit_handler(void *user_data)
+{
+    if (!rt || !rt->preedit_handler || rt->preedit_user != user_data) return;
+    cp0_ime_set_preedit_handler(nullptr, nullptr);
 }
 
 extern "C" void cp0_ime_push_suppress(void)

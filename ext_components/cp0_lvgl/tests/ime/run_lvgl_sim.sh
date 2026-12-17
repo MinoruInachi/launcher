@@ -51,9 +51,14 @@ $cc -std=c11 -Wall -Wextra -Werror "$root/tests/ime/mock_fcitx5_server.c" \
         "$root/src/ime/cp0_ime_fcitx5.cpp" -o "$work/bridge.o"
     $cxx -std=c++17 -Wall -Wextra -Werror -c $flags \
         "$root/src/ime/cp0_fcitx5_client.cpp" -o "$work/client.o"
+    for unit in cp0_text_input cp0_text_input_keys cp0_text_input_preedit; do
+        $cxx -std=c++17 -Wall -Wextra -Werror -c $flags "$root/src/$unit.cpp" -o "$work/$unit.o"
+    done
     $cxx -std=c++17 -Wall -Wextra -c $flags "$root/tests/ime/sim_ime_lvgl.cpp" -o "$work/sim.o"
     $cxx "$work"/input.o "$work"/queue.o "$work"/esc.o "$work"/util.o "$work"/text.o \
-        "$work"/bridge.o "$work"/client.o "$work"/sim.o "$work/liblvgl.a" \
+        "$work"/bridge.o "$work"/client.o "$work"/cp0_text_input.o \
+        "$work"/cp0_text_input_keys.o "$work"/cp0_text_input_preedit.o \
+        "$work"/sim.o "$work/liblvgl.a" \
         $(pkg-config --libs freetype2 gio-2.0 libpng) -lpthread -o "$work/sim_ime_lvgl"
 }
 timeout 60s dbus-run-session -- "$work/sim_ime_lvgl" "$work/mock_fcitx5" "$font" "$out"

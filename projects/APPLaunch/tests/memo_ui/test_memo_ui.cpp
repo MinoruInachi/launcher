@@ -5,8 +5,9 @@
  */
 
 // Drives the real Memo page (UIMemoPage on the real AppPage shell and LVGL)
-// with LV_EVENT_KEYBOARD items, including IME-style commits, and checks the
-// memo files written through the real filesystem API dispatcher.
+// with LV_EVENT_KEYBOARD items, including IME-style commits and the inline
+// pre-edit, and checks the memo files written through the real filesystem API
+// dispatcher.
 
 #define APP_PAGE_IMPLEMENTATION_UNIT
 #include "../../main/ui/page_app/ui_app_memo.hpp"
@@ -19,6 +20,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <dirent.h>
+#include <initializer_list>
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -36,6 +38,21 @@ extern "C" cp0_keyboard_input_context_t cp0_keyboard_get_input_context() { retur
 static int ime_suppress = 0;
 extern "C" void cp0_ime_push_suppress() { ++ime_suppress; }
 extern "C" void cp0_ime_pop_suppress() { --ime_suppress; }
+// The inline pre-edit handler, as the fcitx5 bridge keeps it.
+static cp0_ime_preedit_handler_t preedit_handler = nullptr;
+static void *preedit_user = nullptr;
+extern "C" void cp0_ime_set_preedit_handler(cp0_ime_preedit_handler_t handler, void *user_data)
+{
+    if (preedit_handler) preedit_handler(nullptr, 0, -1, preedit_user);
+    preedit_handler = handler;
+    preedit_user = handler ? user_data : nullptr;
+}
+extern "C" void cp0_ime_clear_preedit_handler(void *user_data)
+{
+    if (preedit_user != user_data) return;
+    preedit_handler = nullptr;
+    preedit_user = nullptr;
+}
 extern "C" void cp0_time_str(char *out, int size)
 {
     std::snprintf(out, static_cast<size_t>(size), "12:00");
@@ -95,6 +112,20 @@ void tap(uint32_t code, const char *utf8 = "", uint32_t mods = 0)
 void ime_commit(const char *utf8)
 {
     send(0, KBD_KEY_PRESSED, utf8);
+}
+
+// What the bridge hands an inline field while composing.
+void ime_preedit(std::initializer_list<cp0_ime_preedit_segment_t> segments, int cursor = -1)
+{
+    assert(preedit_handler);
+    preedit_handler(segments.begin(), static_cast<int>(segments.size()), cursor, preedit_user);
+}
+
+// The bridge ends the pre-edit before it delivers the committed text.
+void ime_commit_composition(std::initializer_list<const char *> code_points)
+{
+    ime_preedit({});
+    for (const char *code_point : code_points) ime_commit(code_point);
 }
 
 std::vector<std::string> memo_files()
@@ -278,6 +309,54 @@ int main(int argc, char **argv)
         tap(KEY_ENTER, "\r");
         tap(KEY_BACKSPACE, "\x7f");
         tap(KEY_ESC, "\x1b");
+        assert(memo_files().empty());
+
+        // Inline pre-edit: the composition shows at the cursor, inside the
+        // text, but never belongs to the memo until the input method commits.
+        tap(KEY_ENTER, "\r");
+        assert(preedit_handler && preedit_user == &page.input_);
+        ime_commit("牛");
+        ime_commit("乳");
+        tap(KEY_LEFT);
+        ime_preedit({{"かう", 0}});
+        assert(editor_text(page) == "牛かう乳");
+        assert(page.input_.text() == "牛乳");
+        assert(lv_textarea_get_cursor_pos(page.textarea_) == 3); // caret after the pre-edit
+        // Converting: the first clause is highlighted, caret (bytes) after it.
+        ime_preedit({{"買う", 1}, {"もの", 0}}, 6);
+        assert(editor_text(page) == "牛買うもの乳" && page.input_.text() == "牛乳");
+        assert(page.input_.preedit().highlights.size() == 1);
+        assert(lv_textarea_get_cursor_pos(page.textarea_) == 3);
+        snapshot("memo-05-inline-preedit");
+        // Saving while composing writes only the committed text, and the
+        // composition stays on screen.
+        tap(KEY_TAB);
+        assert(page.status_message_ == "Saved");
+        auto composing_files = memo_files();
+        assert(composing_files.size() == 1);
+        assert(read_file(memo_dir + "/" + composing_files[0]) == "牛乳");
+        assert(editor_text(page) == "牛買うもの乳");
+        // A key the input method lets through edits the text around it.
+        tap(KEY_BACKSPACE, "\x7f");
+        assert(page.input_.text() == "乳" && editor_text(page) == "買うもの乳");
+        // Commit: the pre-edit gives way to the committed text at the cursor.
+        ime_commit_composition({"買", "う", "物"});
+        assert(page.input_.preedit().empty());
+        assert(editor_text(page) == "買う物乳" && page.input_.text() == "買う物乳");
+        // Cancelling a composition leaves the text as it was.
+        ime_preedit({{"あ", 0}});
+        assert(editor_text(page) == "買う物あ乳");
+        ime_preedit({});
+        assert(editor_text(page) == "買う物乳");
+        // Leaving the editor mid-composition saves without the pre-edit and
+        // gives the handler back.
+        ime_preedit({{"けし", 0}});
+        tap(KEY_ESC, "\x1b");
+        assert(page.view_state_ == UIMemoPage::ViewState::LIST);
+        assert(!preedit_handler && page.input_.preedit().empty());
+        assert(read_file(memo_dir + "/" + composing_files[0]) == "買う物乳");
+        tap(KEY_BACKSPACE, "\x7f");
+        tap(KEY_BACKSPACE, "\x7f");
         assert(memo_files().empty());
 
         // Esc in the list leaves the page.

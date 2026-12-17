@@ -7,12 +7,14 @@
 /* End-to-end check of the IME bridge on a headless 320x170 LVGL display:
  * the real keypad path (cp0_keyboard_lvgl_input.c + keyboard queue) feeds the
  * real bridge, which talks to mock_fcitx5_server over a private session bus.
- * A text "page" appends key_item.utf8 exactly like launcher pages do.
- * Screenshots are written as PNG for visual review.
+ * A text "page" appends key_item.utf8 exactly like launcher pages do; a
+ * second page edits an lv_textarea through cp0::TextInput, which shows the
+ * pre-edit inline. Screenshots are written as PNG for visual review.
  *
  *   dbus-run-session -- sim_ime_lvgl <mock_server> <font.ttc> <out_dir> */
 
 #include "cp0_ime.h"
+#include "cp0_text_input.hpp"
 #include "input_keys.h"
 #include "keyboard_input.h"
 #include "lvgl/lvgl.h"
@@ -319,6 +321,82 @@ int main(int argc, char **argv)
     CHECK(cp0_ime_get_state() != CP0_IME_STATE_UNAVAILABLE);
 
     std::printf("final field: %s\n", field_text.c_str());
+
+    /* cp0::TextInput: the pre-edit is drawn inline at the text area's cursor,
+     * the panel keeps only the candidates. */
+    {
+        lv_obj_t *screen = lv_obj_create(nullptr);
+        lv_obj_set_style_bg_color(screen, lv_color_hex(0x000000), 0);
+        lv_obj_t *textarea = lv_textarea_create(screen);
+        lv_obj_set_size(textarea, 304, 80);
+        lv_obj_align(textarea, LV_ALIGN_TOP_MID, 0, 8);
+        lv_obj_set_style_text_font(textarea, font, 0);
+        lv_obj_set_style_text_color(textarea, lv_color_hex(0xffffff), 0);
+        lv_obj_set_style_bg_color(textarea, lv_color_hex(0x202020), 0);
+        cp0::TextInput::style_cursor(textarea, lv_color_hex(0x58a6ff));
+        cp0::TextInput input;
+        CHECK(input.attach(screen, textarea));
+        lv_screen_load(screen);
+        input.activate();
+        CHECK(input_context == KBD_INPUT_CONTEXT_TEXT);
+        run_for(80);
+        /* Latin first, then Japanese (Ctrl+Space toggles). */
+        if (cp0_ime_get_state() == CP0_IME_STATE_COMPOSING) {
+            tap(KEY_SPACE, " ", KBD_MOD_CTRL);
+            run_for(80);
+        }
+        CHECK(cp0_ime_get_state() == CP0_IME_STATE_DIRECT);
+        type("Memo ");
+        run_for(80);
+        CHECK(input.text() == "Memo ");
+        tap(KEY_SPACE, " ", KBD_MOD_CTRL);
+        run_for(80);
+        CHECK(cp0_ime_get_state() == CP0_IME_STATE_COMPOSING);
+        type("kanji");
+        run_for(120);
+        CHECK(input.preedit().text == "かんじ");
+        CHECK(input.text() == "Memo ");
+        CHECK(std::string(lv_textarea_get_text(textarea)) == "Memo かんじ");
+        CHECK(lv_textarea_get_cursor_pos(textarea) == 8);
+        screenshot("06_inline_preedit");
+
+        tap(KEY_SPACE, " ");
+        tap(KEY_SPACE, " ");
+        run_for(120);
+        CHECK(input.preedit().text == "感じ");
+        CHECK(input.preedit().highlights.size() == 1);
+        CHECK(std::string(lv_textarea_get_text(textarea)) == "Memo 感じ");
+        screenshot("07_inline_candidates");
+
+        tap(KEY_ENTER, "\r");
+        run_for(120);
+        CHECK(input.preedit().empty());
+        CHECK(input.text() == "Memo 感じ");
+        CHECK(std::string(lv_textarea_get_text(textarea)) == "Memo 感じ");
+
+        /* Esc cancels the composition: nothing is left behind. */
+        type("henkan");
+        run_for(120);
+        CHECK(input.preedit().text.rfind("へんか", 0) == 0); /* the last n may still be pending */
+        tap(KEY_ESC, "\x1b");
+        run_for(120);
+        CHECK(input.preedit().empty());
+        CHECK(std::string(lv_textarea_get_text(textarea)) == "Memo 感じ");
+
+        /* Deactivating mid-composition removes the pre-edit from the text area. */
+        type("nihongo");
+        run_for(120);
+        CHECK(!input.preedit().empty());
+        input.deactivate();
+        run_for(120);
+        CHECK(input.preedit().empty());
+        CHECK(std::string(lv_textarea_get_text(textarea)) == "Memo 感じ");
+        screenshot("08_inline_left");
+        input.detach();
+        lv_screen_load(lv_obj_create(nullptr));
+        lv_obj_delete(screen);
+    }
+
     cp0_ime_deinit();
     g_subprocess_force_exit(server);
     std::puts("sim_ime_lvgl: ok");

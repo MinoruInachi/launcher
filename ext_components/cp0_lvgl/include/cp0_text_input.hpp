@@ -14,6 +14,12 @@
 //     Delete and the arrow keys edit the text area
 //   - fcitx5 attaches automatically while active; options.ime = false keeps it
 //     out of raw fields (passwords, host names, PINs)
+//   - the composition (pre-edit) is shown inline at the cursor, underlined,
+//     with the clause being converted on options.preedit_highlight; the
+//     candidate list stays in the IME panel at the bottom of the screen.
+//     The pre-edit lives in the text area only for display: text() and
+//     on_change never include it. Read the text with text(), not with
+//     lv_textarea_get_text(), while the field may be composing.
 //
 // Typical page:
 //
@@ -37,12 +43,14 @@
 #pragma once
 
 #include "cp0_text_input_keys.hpp"
+#include "cp0_text_input_preedit.hpp"
 #include "keyboard_input.h"
 #include "lvgl/lvgl.h"
 
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace cp0 {
 
@@ -55,6 +63,8 @@ struct TextInputOptions
     std::function<void()> on_submit; // Enter in a single-line field
     std::function<void()> on_cancel; // Esc
     std::function<void()> on_change; // the text changed because of a key
+    // Background of the clause being converted in the inline pre-edit.
+    lv_color_t preedit_highlight = lv_color_hex(0x3d7eff);
 };
 
 class TextInput
@@ -77,8 +87,11 @@ public:
     bool active() const { return active_; }
 
     lv_obj_t *textarea() const { return textarea_; }
+    // The text without the inline pre-edit.
     std::string text() const;
     void set_text(const std::string &text);
+    // The input method's composition shown at the cursor (empty: none).
+    const TextInputPreedit &preedit() const { return preedit_; }
 
     // The handling used for LV_EVENT_KEYBOARD; returns true when consumed.
     // Public so pages that dispatch keys themselves can forward them.
@@ -90,7 +103,14 @@ public:
 private:
     static void screen_event_cb(lv_event_t *event) noexcept;
     static void delete_event_cb(lv_event_t *event) noexcept;
+    static void preedit_cb(const cp0_ime_preedit_segment_t *segments, int count, int cursor,
+                           void *user_data) noexcept;
+    static void label_draw_cb(lv_event_t *event) noexcept;
     void forget_objects();
+    bool handle_key_without_preedit(const key_item &item, bool &may_restore);
+    void show_preedit(TextInputPreedit preedit);
+    void hide_preedit();
+    void draw_preedit(lv_event_t *event);
 
     lv_obj_t *screen_ = nullptr;
     lv_obj_t *textarea_ = nullptr;
@@ -98,6 +118,10 @@ private:
     bool active_ = false;
     cp0_keyboard_input_context_t saved_context_ = KBD_INPUT_CONTEXT_NAVIGATION;
     int saved_intercept_ = 0;
+    lv_obj_t *label_ = nullptr;  // the text area's label, where the pre-edit is drawn
+    TextInputPreedit preedit_;   // shown in the text area at preedit_start_
+    uint32_t preedit_start_ = 0; // code points before the pre-edit
+    std::vector<lv_area_t> preedit_boxes_; // per code point, label-relative; lazy
 };
 
 } // namespace cp0
