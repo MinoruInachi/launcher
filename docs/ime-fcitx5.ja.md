@@ -268,7 +268,7 @@ CLI で確定した日本語が `\346\227\245` のような表示になる場合
 | `CP0_IME` | 有効 | `0` で IME ブリッジを無効化（設定画面の ON/OFF より優先） |
 | `CP0_IME_DEBUG` | 無効 | `1` でキーごとのログを出力 |
 | `CP0_IME_KEY_TIMEOUT_MS` | `800` | fcitx5 の応答を待つ時間（ms、50〜10000）。超えると再同期に入る（「仕組み」を参照） |
-| `CP0_IME_FONT` | 自動 | 候補表示のフォント（既定では `share/font/NotoSansCJK-Regular.ttc` → `/usr/share/APPLaunch/share/font/…` → `/usr/share/fonts/opentype/noto/…` の順に探す） |
+| `CP0_IME_FONT` | 自動 | 候補表示のフォント（既定では `share/font/NotoSansCJK-Regular.ttf` → `/usr/share/APPLaunch/share/font/…` → `/usr/share/fonts/opentype/noto/…` の順に探す） |
 | `CP0_IME_FONT_SIZE` | `14` | 候補表示の文字サイズ（px） |
 | `CP0_IME_BADGE` | 表示 | `0` で右下のモード表示を隠す |
 
@@ -319,7 +319,7 @@ public:
     {
         textarea_ = lv_textarea_create(ui_APP_Container);
         // 日本語フォント（外部アプリでは cp0_fonts().get(...)）
-        lv_obj_set_style_text_font(textarea_, launcher_fonts().get("NotoSansCJK-Regular.ttc", 14), 0);
+        lv_obj_set_style_text_font(textarea_, launcher_fonts().get("NotoSansCJK-Regular.ttf", 14), 0);
         cp0::TextInput::style_cursor(textarea_, lv_color_hex(0x58A6FF));
 
         cp0::TextInputOptions options;
@@ -353,7 +353,7 @@ public:
 - **`attach()` はページ自身のキーボード処理（`LV_EVENT_KEYBOARD`）を登録する前に呼ぶ。** 入力欄が使ったキーは、そこでイベントの処理を止めます（`lv_event_stop_processing`）。この順番にしておけば、入力欄を閉じた Esc でページまで閉じたり、入力欄を開いた Enter が改行として入ったりしません。
 - 入力欄が有効な間（`active()` が `true`）は、ページ自身のキーボード処理でキーを扱わない。ページのキー操作は `on_key` に書く。
 - 入力欄を閉じるときは `deactivate()`。ページを破棄するときは `TextInput` のデストラクタ（`detach()`）が後始末をします。
-- 文字の表示には日本語フォント（`NotoSansCJK-Regular.ttc` など）を使う。英字専用のフォントでは、確定した文字が化けます。
+- 文字の表示には日本語フォント（`NotoSansCJK-Regular.ttf` など）を使う。英字専用のフォントでは、確定した文字が化けます。
 - `cp0_ime_*` も含め、LVGL スレッドからだけ呼ぶ。
 
 `cp0::TextInput` の実際の使い方は、Memo（`projects/APPLaunch/main/ui/page_app/ui_app_memo*.cpp`）を参考にしてください。

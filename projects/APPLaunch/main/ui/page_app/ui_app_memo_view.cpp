@@ -51,8 +51,8 @@ lv_obj_t *make_label(lv_obj_t *parent, const char *text, const lv_font_t *font, 
 void UIMemoPage::create_ui()
 {
     if (!ui_APP_Container) return;
-    text_font_ = launcher_fonts().get("NotoSansCJK-Regular.ttc", 14);
-    hint_font_ = launcher_fonts().get("NotoSansCJK-Regular.ttc", 12);
+    text_font_ = launcher_fonts().get("NotoSansCJK-Regular.ttf", 14);
+    hint_font_ = launcher_fonts().get("NotoSansCJK-Regular.ttf", 12);
     if (!text_font_) text_font_ = &lv_font_montserrat_14;
     if (!hint_font_) hint_font_ = &lv_font_montserrat_12;
 

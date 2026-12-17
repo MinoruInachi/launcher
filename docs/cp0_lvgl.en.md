@@ -36,12 +36,16 @@ struct Cp0LvglRunOptions {
     std::function<bool()> setup;
     std::function<bool()> should_quit;
     std::function<void()> teardown;
+    std::function<bool()> update_gate;
+    std::function<void()> before_sleep;
 };
 int cp0_lvgl_run(Cp0LvglRunOptions options = {});
 void cp0_lvgl_wake();
 ```
 
 The runner supports one successful run per process. Its order is `lv_init`, `after_lvgl_init`, `cp0_lvgl_init`, `after_resource_init`, `setup`, the LVGL timer loop, `teardown`, and service cleanup. A false `setup`, an exception, or a missing display returns 1. `should_quit` ends the loop; `cp0_lvgl_wake()` wakes a loop waiting for the next LVGL timer.
+
+Frame hooks: `cp0_lvgl` implements no screen ownership and no UI lock of its own. `update_gate` is a neutral, generic per-update gate called on the LVGL thread at the top of each loop iteration: when it returns false the runner sets `LVGL_RUN_FLAGE = 0`, clears pending input and sleeps until the next wake (on the device with `wake_on_keyboard_input` it sleeps until a keyboard wake or `cp0_lvgl_wake()`, otherwise it retries after 200 ms; the SDL backend retries after 100 ms). When the gate reopens the runner sets `LVGL_RUN_FLAGE = 1` and requests a full repaint. The runner re-checks the gate after input dispatch and before `lv_timer_handler()`, because an input callback may block and change the gate state. `before_sleep` is called on the LVGL thread right before the runner blocks waiting for the next event (after each update and before idle/paused waits), so a gate owner can release its drawing resource. Consumers that do not need these hooks leave them empty; only APPLaunch uses them to implement its own page UI lock, and other programs built on `cp0_lvgl` must not use them to lock the screen. Exceptions thrown by either hook are caught and logged (`update_gate` is treated as true).
 
 `AppPageRoot` owns an LVGL screen and input group. `AppPage` adds the standard content container `ui_APP_Container` and top bar. `AppPageWithBottomBarLayout` adds `ui_BOTTOM_Container`. Use `cp0_lvgl_start_app_page(AppPageRoot&)` for an existing page or `cp0_lvgl_start_app<PageT>(args...)` to construct and load one. Create and destroy page objects on the LVGL thread. The standard top bar is 20 px high.
 
@@ -65,7 +69,7 @@ void cp0_dir_watch_stop(cp0_watcher_t watcher);
 int cp0_file_read_first_line(const char *path, char *out, int out_size);
 ```
 
-`cp0_file_path_c` resolves logical names such as `applications`, `appstore_exec`, `calculator_exec`, `adb_helper`, `launcher_settings`, `oobe_marker`, `home_dir`, `lock_file`, `keyboard_device`, `keyboard_map`, and `share/images/`, `share/audio/`, or font resources. The returned C string belongs to a thread-local cache; copy it if it must outlive the call. Watch handles are nonzero module-owned values and may only be passed to the matching start/poll/stop functions.
+`cp0_file_path_c` resolves logical names such as `applications`, `appstore_exec`, `calculator_exec`, `adb_helper`, `launcher_settings`, `oobe_marker`, `home_dir`, `keyboard_device`, `keyboard_map`, and `share/images/`, `share/audio/`, or font resources. The returned C string belongs to a thread-local cache; copy it if it must outlive the call. Watch handles are nonzero module-owned values and may only be passed to the matching start/poll/stop functions.
 
 ### Network and Wi-Fi
 
@@ -110,7 +114,7 @@ All `args` below are `std::list<std::string>` with the command at element zero. 
 - `cp0_signal_audio_cap(bool enable)`: one-way start/stop capture.
 - `cp0_signal_system_play(std::string name)`: play a system sound name. Register extra names first with `RegisterSystemSounds`.
 - `cp0_signal_audio_setup`: `{"set_callback"}`, `{"set_waveform"}` or `{"set_waveform","0"}`, and `{"stop_play"}` set status callbacks, waveform reporting, and stop playback.
-- `cp0_signal_audio_api`: `PlayFile path`, `Play asset`, `PlayPause`, `PlayContinue`, `PlayEnd`, `Cap`, `CapPause`, `CapContinue`, `CapEnd`, `CapFileSave path`, `SetCallback`, `Preload`, `VolumeRead`, `VolumeWrite 0..100`, `DefaultSink` (sink name, or code -1 with empty data when the backend has no real sink), `MuteRead`, `MuteToggle`, `SetSystemSoundNames [up to 3 names]`, `RegisterSystemSounds [1..32 names]`, `SystemSoundPlay 0..2`, `SystemSoundSuspend`, `SystemSoundPrepare`, and `SystemSoundEnable [0|1/on/off...]`. `Preload` loads the mixer client ahead of the first volume action; `Play` resolves a separator-free name as a resource; `PlayFile` uses the supplied path. Errors are negative codes with text.
+- `cp0_signal_audio_api`: `PlayFile path`, `Play asset`, `PlayPause`, `PlayContinue`, `PlayEnd`, `Cap`, `CapPause`, `CapContinue`, `CapEnd`, `CapFileSave path`, `SetCallback`, `Preload`, `VolumeRead`, `VolumeWrite 0..100`, `DefaultSink` (sink name, or code -1 with empty data when the backend has no real sink), `MuteRead`, `MuteToggle`, `SetSystemSoundNames [up to 3 names]`, `RegisterSystemSounds [1..32 names]`, `SystemSoundPlay 0..2`, `SystemSoundSuspend`, `SystemSoundPrepare`, and `SystemSoundEnable [0|1/on/off...]`. `Preload` loads the mixer client ahead of the first volume action; `Play` resolves a separator-free name as a resource; `PlayFile` uses the supplied path. Errors are negative codes with text. The cached system-sound engine stays open while the launcher is on screen; `SystemSoundSuspend` only releases the playback stream after the queue and any playing sound are done (about 10 s idle), so a lock-screen cue queued right behind it is not cut, and `SystemSoundPrepare` reopens and warms the player. Releasing the engine while the app is still on screen is wrong: reopening the stream can outlast the warm-up and swallow a short cue such as the 40 ms key beep.
 
 ### PTY
 

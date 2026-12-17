@@ -36,12 +36,16 @@ struct Cp0LvglRunOptions {
     std::function<bool()> setup;
     std::function<bool()> should_quit;
     std::function<void()> teardown;
+    std::function<bool()> update_gate;
+    std::function<void()> before_sleep;
 };
 int cp0_lvgl_run(Cp0LvglRunOptions options = {});
 void cp0_lvgl_wake();
 ```
 
 runner は 1 プロセスにつき成功する実行を 1 回だけ許可します。順序は `lv_init`、`after_lvgl_init`、`cp0_lvgl_init`、`after_resource_init`、`setup`、LVGL timer loop、`teardown`、サービス解放です。`setup` が false、例外、または display 作成失敗の場合は 1 を返します。`should_quit` が true になると終了し、`cp0_lvgl_wake()` は次の timer を待つ loop を起こします。
+
+フレームフック: `cp0_lvgl` 自体は画面所有権も UI ロックも実装しません。`update_gate` は中立的な汎用のフレームゲートで、LVGL スレッド上で各ループの先頭に呼ばれます。false を返すと runner は `LVGL_RUN_FLAGE = 0` にして保留中の入力を破棄し、次の wake まで眠ります（デバイスでは `wake_on_keyboard_input` があればキーボードまたは `cp0_lvgl_wake()` まで無期限に待ち、なければ 200 ms 後に再試行。SDL バックエンドは 100 ms 後に再試行）。ゲートが再び開くと runner は `LVGL_RUN_FLAGE = 1` にして画面全体の再描画を要求します。runner は入力の配信後、`lv_timer_handler()` を呼ぶ前にゲートをもう一度確認します。入力コールバックがブロックしてゲート状態を変える可能性があるためです。`before_sleep` は runner が次のイベントを待ってブロックする直前（各更新後とアイドル／一時停止の待機前）に LVGL スレッドで呼ばれ、ゲート所有者が描画リソースを解放するために使います。これらのフックが不要な使用側は空のままでよく、ページ UI ロックの実装に使うのは APPLaunch のみです。`cp0_lvgl` 上に構築された他のプログラムが画面をロックするために使ってはいけません。フックから投げられた例外は捕捉してログに記録します（`update_gate` の例外は true として扱います）。
 
 `AppPageRoot` は LVGL screen と input group を所有します。`AppPage` は `ui_APP_Container` と top bar を追加し、`AppPageWithBottomBarLayout` は `ui_BOTTOM_Container` を追加します。既存ページには `cp0_lvgl_start_app_page(AppPageRoot&)`、構築とロードには `cp0_lvgl_start_app<PageT>(args...)` を使います。ページの生成と破棄は LVGL スレッドで行い、root screen を手動で削除しないでください。標準 top bar の高さは 20 px です。
 
@@ -65,7 +69,7 @@ void cp0_dir_watch_stop(cp0_watcher_t watcher);
 int cp0_file_read_first_line(const char *path, char *out, int out_size);
 ```
 
-`cp0_file_path_c` は `applications`、`appstore_exec`、`calculator_exec`、`adb_helper`、`launcher_settings`、`oobe_marker`、`home_dir`、`lock_file`、`keyboard_device`、`keyboard_map`、`share/images/`、`share/audio/`、フォントなどの論理名を解決します。返される C 文字列はスレッドローカルキャッシュに属するため、長く保持する場合はコピーしてください。watcher handle はモジュール所有の非ゼロ値で、対応する start/poll/stop の組だけで使用します。
+`cp0_file_path_c` は `applications`、`appstore_exec`、`calculator_exec`、`adb_helper`、`launcher_settings`、`oobe_marker`、`home_dir`、`keyboard_device`、`keyboard_map`、`share/images/`、`share/audio/`、フォントなどの論理名を解決します。返される C 文字列はスレッドローカルキャッシュに属するため、長く保持する場合はコピーしてください。watcher handle はモジュール所有の非ゼロ値で、対応する start/poll/stop の組だけで使用します。
 
 ### ネットワークと Wi-Fi
 
@@ -91,7 +95,7 @@ int cp0_file_read_first_line(const char *path, char *out, int out_size);
 - `cp0_signal_audio_cap(bool enable)`: 録音の開始/停止。
 - `cp0_signal_system_play(std::string name)`: システム音を名前で再生。追加名は `RegisterSystemSounds` で登録します。
 - `cp0_signal_audio_setup`: `{"set_callback"}`、`{"set_waveform"}` または `{"set_waveform","0"}`、`{"stop_play"}`。
-- `cp0_signal_audio_api`: `PlayFile path`、`Play asset`、`PlayPause`、`PlayContinue`、`PlayEnd`、`Cap`、`CapPause`、`CapContinue`、`CapEnd`、`CapFileSave path`、`SetCallback`、`Preload`、`VolumeRead`、`VolumeWrite 0..100`、`DefaultSink`（sink 名。実 sink がない backend は code -1 と空 data）、`MuteRead`、`MuteToggle`、`SetSystemSoundNames [最大3名]`、`RegisterSystemSounds [1..32名]`、`SystemSoundPlay 0..2`、`SystemSoundSuspend`、`SystemSoundPrepare`、`SystemSoundEnable [0/1 または on/off]`。`Preload` は最初の音量操作より前にミキサークライアントを読み込みます。`Play` は区切り文字のない名前を resource として解決し、`PlayFile` は指定パスを使います。
+- `cp0_signal_audio_api`: `PlayFile path`、`Play asset`、`PlayPause`、`PlayContinue`、`PlayEnd`、`Cap`、`CapPause`、`CapContinue`、`CapEnd`、`CapFileSave path`、`SetCallback`、`Preload`、`VolumeRead`、`VolumeWrite 0..100`、`DefaultSink`（sink 名。実 sink がない backend は code -1 と空 data）、`MuteRead`、`MuteToggle`、`SetSystemSoundNames [最大3名]`、`RegisterSystemSounds [1..32名]`、`SystemSoundPlay 0..2`、`SystemSoundSuspend`、`SystemSoundPrepare`、`SystemSoundEnable [0/1 または on/off]`。`Preload` は最初の音量操作より前にミキサークライアントを読み込みます。`Play` は区切り文字のない名前を resource として解決し、`PlayFile` は指定パスを使います。キャッシュされたシステム音エンジンはランチャー表示中は開いたままです。`SystemSoundSuspend` はキューと再生中の音が終わってから（約 10 秒のアイドル後）に再生ストリームを解放するため、直後にキューされたロック画面の通知音は途切れません。`SystemSoundPrepare` はプレイヤーを開き直してウォームアップします。アプリが表示中のままエンジンを解放すると、ストリームの再オープンがウォームアップより長引き、40 ms のキー音のような短い通知音が欠落します。
 
 ### PTY
 

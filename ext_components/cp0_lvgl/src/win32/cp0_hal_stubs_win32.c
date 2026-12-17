@@ -88,7 +88,6 @@ int hal_network_list(hal_netif_info_t *entries, int max_entries, int *out_count)
 void hal_paths_init(const char *exe_dir) { (void)exe_dir; }
 const char *hal_path_data_dir(void) { return "/"; }
 const char *hal_path_applications_dir(void) { return "/applications"; }
-const char *hal_path_lock_file(void) { return "/tmp/lock"; }
 const char *hal_path_font_dir(void) { return "/font"; }
 const char *hal_path_font_regular(void) { return "/font/regular.ttf"; }
 const char *hal_path_font_mono(void) { return "/font/mono.ttf"; }
@@ -132,3 +131,9 @@ void hal_time_str(char *buf, int buf_size)
     if (t) snprintf(buf, buf_size, "%02d:%02d", t->tm_hour, t->tm_min);
     else if (buf_size > 0) buf[0] = '\0';
 }
+
+int cp0_status_led_suspend(void) { return 0; }
+void cp0_status_led_restore(void) {}
+int cp0_cpufreq_powersave_set(int enable) { (void)enable; return 0; }
+int cp0_cpufreq_wake_reset(void) { return 0; }
+int cp0_panel_fb_blank(int blank) { (void)blank; return 0; }

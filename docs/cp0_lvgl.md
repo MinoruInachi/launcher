@@ -40,12 +40,18 @@ struct Cp0LvglRunOptions {
     std::function<bool()> setup;
     std::function<bool()> should_quit;
     std::function<void()> teardown;
+    std::function<bool()> update_gate;
+    std::function<void()> before_sleep;
 };
 int cp0_lvgl_run(Cp0LvglRunOptions options = {});
 void cp0_lvgl_wake();
 ```
 
 runner 在一个进程中只允许成功运行一次。流程为：`lv_init` -> `after_lvgl_init` -> `cp0_lvgl_init` -> `after_resource_init` -> `setup` -> LVGL timer loop -> `teardown` -> 服务释放。`setup` 返回 false 会触发清理并返回 1；回调抛异常也返回 1。`should_quit` 返回 true 时退出主循环。后台线程或外部事件需要唤醒等待中的 LVGL loop 时调用 `cp0_lvgl_wake()`。
+
+#### 帧钩子（update_gate / before_sleep）
+
+`cp0_lvgl` 本身不实现任何屏幕所有权或 UI 锁。`update_gate` 是中性的通用逐帧门控，在 LVGL 线程上、每次循环开头调用：返回 false 时 runner 置 `LVGL_RUN_FLAGE = 0`、清空待处理按键并睡到下一次唤醒（设备端在 `wake_on_keyboard_input` 下阻塞等待键盘或 `cp0_lvgl_wake()`，否则 200 ms 后重试；SDL 端 100 ms 后重试）。门控重新打开时，runner 置 `LVGL_RUN_FLAGE = 1` 并请求整屏重绘。runner 还会在按键派发之后、调用 `lv_timer_handler()` 之前再次检查门控，因为输入回调可能阻塞并改变门控状态。`before_sleep` 在 runner 阻塞等待下一个事件之前于 LVGL 线程调用（每次更新之后以及空闲/暂停等待之前），供门控所有者释放其绘制资源。不需要这些钩子的使用方保持为空即可；只有 APPLaunch 用它们实现自己的页面 UI 锁，其他基于 `cp0_lvgl` 的程序不得用它们来锁屏。钩子抛出的异常会被捕获并记录日志（`update_gate` 抛异常按 true 处理）。
 
 ### 页面
 
@@ -77,7 +83,7 @@ void cp0_dir_watch_stop(cp0_watcher_t watcher);
 int cp0_file_read_first_line(const char *path, char *out, int out_size);
 ```
 
-`cp0_file_path_c` 将逻辑资源名解析为平台路径；常用键包括 `applications`、`appstore_exec`、`calculator_exec`、`adb_helper`、`launcher_settings`、`oobe_marker`、`home_dir`、`lock_file`、`keyboard_device`、`keyboard_map`，以及 `share/images/`、`share/audio/`、字体资源。C++ 可用 `std::string cp0_file_path(std::string)`。
+`cp0_file_path_c` 将逻辑资源名解析为平台路径；常用键包括 `applications`、`appstore_exec`、`calculator_exec`、`adb_helper`、`launcher_settings`、`oobe_marker`、`home_dir`、`keyboard_device`、`keyboard_map`，以及 `share/images/`、`share/audio/`、字体资源。C++ 可用 `std::string cp0_file_path(std::string)`。
 
 返回的 C 字符串属于当前线程的缓存，不要释放；需要长期保存时立即复制到自己的缓冲区或 `std::string`。
 
@@ -196,11 +202,13 @@ int cp0_time_ntp_set(int enable);
 | `SetSystemSoundNames` | 最多 3 个名称 | 重置平台索引音效名 |
 | `RegisterSystemSounds` | 1..32 个名称 | 追加应用音效名 |
 | `SystemSoundPlay` | 索引 0..2 | 播放索引音效 |
-| `SystemSoundSuspend` | 无 | 暂停系统音效队列 |
-| `SystemSoundPrepare` | 无 | 预热系统音效播放器 |
+| `SystemSoundSuspend` | 无 | 请求释放系统音效引擎：队列与播放清空后关闭输出流（锁屏/熄屏省电）；不会打断紧随其后的提示音 |
+| `SystemSoundPrepare` | 无 | 重新打开并预热系统音效播放器（锁屏解除后调用） |
 | `SystemSoundEnable` | 可省略，或 0/1、on/off 等 | data 为当前 0/1 |
 
 `Play` 的无分隔文件名按资源路径解析；`PlayFile` 按原始路径处理。无 callback 时通常使用 `set_callback` 设置的状态回调。播放/录音错误会返回负 code 和说明文本。
+
+系统音效引擎在 `SystemSoundSuspend` 之前、以及队列非空或仍有音效播放时不会释放输出流；只有显式 suspend 后、队列和播放都清空约 10 秒才关闭。锁屏/熄屏时先 `SystemSoundSuspend` 再播放锁屏提示音是受支持的顺序，提示音不会被截断。不要在应用仍在前台时释放引擎：重新打开输出流时 sink/codec 的恢复可能超过预热时间，会吞掉很短的提示音（例如 40ms 的按键音）。
 
 ### PTY：`cp0_signal_pty_api(args, cb)`
 

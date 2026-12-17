@@ -122,8 +122,8 @@ const lv_font_t *load_font()
 #if LV_USE_FREETYPE
     std::vector<std::string> candidates;
     if (const char *path = std::getenv("CP0_IME_FONT")) candidates.emplace_back(path);
-    candidates.emplace_back("share/font/NotoSansCJK-Regular.ttc");
-    candidates.emplace_back("/usr/share/APPLaunch/share/font/NotoSansCJK-Regular.ttc");
+    candidates.emplace_back("share/font/NotoSansCJK-Regular.ttf");
+    candidates.emplace_back("/usr/share/APPLaunch/share/font/NotoSansCJK-Regular.ttf");
     candidates.emplace_back("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc");
     for (const auto &path : candidates) {
         if (path.empty() || access(path.c_str(), R_OK) != 0) continue;

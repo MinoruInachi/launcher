@@ -12,11 +12,11 @@
 
 #include "cp0_runner_contract.hpp"
 #include "cp0_runner_shutdown.hpp"
+#include "cp0_keyboard_queue.h"
 #include "hal_lvgl_bsp.h"
 
 #if !defined(HAL_PLATFORM_SDL)
 #include "cp0/cp0_keyboard_lvgl_input.h"
-#include "cp0_keyboard_queue.h"
 #include <atomic>
 #endif
 
@@ -53,6 +53,8 @@ void post_lvgl_semaphore()
     sem_post(&lvgl_sem);
 #endif
 }
+
+std::atomic<bool> runner_idle{false};
 
 #if !defined(HAL_PLATFORM_SDL)
 std::atomic<bool> keyboard_pending{false};
@@ -150,11 +152,36 @@ void stop_rpc() noexcept
 #endif
 }
 
+bool check_update_gate(const std::function<bool()> &gate)
+{
+    try {
+        return gate();
+    } catch (...) {
+        std::fprintf(stderr, "cp0_lvgl: update_gate threw an exception\n");
+        return true;
+    }
+}
+
+void invoke_before_sleep(const std::function<void()> &callback)
+{
+    if (!callback) return;
+    try {
+        callback();
+    } catch (...) {
+        std::fprintf(stderr, "cp0_lvgl: before_sleep threw an exception\n");
+    }
+}
+
 } // namespace
 
 void cp0_lvgl_wake()
 {
     post_lvgl_semaphore();
+}
+
+void cp0_lvgl_set_idle(bool idle)
+{
+    runner_idle.store(idle, std::memory_order_release);
 }
 
 int cp0_lvgl_run(Cp0LvglRunOptions options)
@@ -182,6 +209,7 @@ int cp0_lvgl_run(Cp0LvglRunOptions options)
     auto cleanup = [&](bool teardown) {
         if (cleaned_up) return false;
         cleaned_up = true;
+        cp0_lvgl_set_idle(false);
 #if !defined(HAL_PLATFORM_SDL)
         if (options.wake_on_keyboard_input)
             cp0_keyboard_queue_set_wake_callback(nullptr);
@@ -235,9 +263,6 @@ int cp0_lvgl_run(Cp0LvglRunOptions options)
             }
         }
 
-        lv_obj_invalidate(lv_screen_active());
-        lv_refr_now(nullptr);
-
 #if !defined(HAL_PLATFORM_SDL)
         if (options.wake_on_keyboard_input) {
             keyboard_pending.store(true, std::memory_order_relaxed);
@@ -245,19 +270,107 @@ int cp0_lvgl_run(Cp0LvglRunOptions options)
         }
 #endif
 
+        // Frame pacing: cp0_lvgl implements no screen ownership or UI lock of
+        // its own. update_gate / before_sleep are neutral hooks; only a
+        // consumer that owns a drawing resource (APPLaunch's page UI lock)
+        // uses them.
+        bool frame_paused = false;
+        bool force_full_refresh = true;
+
+        auto pause_frame = [&]() {
+            if (!frame_paused) {
+                frame_paused = true;
+                LVGL_RUN_FLAGE = 0;
+            }
+            // Input that arrived while the gate is closed does not belong to
+            // this loop; drop it instead of replaying it on resume.
+            cp0_keyboard_queue_clear();
+#if !defined(HAL_PLATFORM_SDL)
+            if (options.wake_on_keyboard_input) {
+                keyboard_pending.store(false, std::memory_order_relaxed);
+                // Device backend: sleep until a real wake (keyboard or
+                // cp0_lvgl_wake()); nothing polls the gate.
+                invoke_before_sleep(options.before_sleep);
+                wait_for_lvgl();
+            } else {
+                // Without the keyboard wake no event can re-check the gate, so
+                // fall back to a bounded retry instead of freezing the UI
+                // forever.
+                invoke_before_sleep(options.before_sleep);
+                wait_for_lvgl(200);
+            }
+#else
+            // The SDL backend pumps window/keyboard events from an LVGL timer,
+            // so a paused SDL loop would never see them. Retry the gate
+            // periodically on this development backend only; the device
+            // backend has no such timer.
+            invoke_before_sleep(options.before_sleep);
+            wait_for_lvgl(100);
+#endif
+        };
+
         while (!options.should_quit || !options.should_quit()) {
+            if (options.update_gate) {
+                if (!check_update_gate(options.update_gate)) {
+                    pause_frame();
+                    continue;
+                }
+                if (frame_paused) {
+                    frame_paused = false;
+                    cp0_keyboard_queue_clear();
+#if !defined(HAL_PLATFORM_SDL)
+                    if (options.wake_on_keyboard_input)
+                        keyboard_pending.store(false, std::memory_order_relaxed);
+#endif
+                    LVGL_RUN_FLAGE = 1;
+                    force_full_refresh = true;
+                }
+            }
+
+            if (force_full_refresh) {
+                // Repaint everything, not just the dirty areas: this draws the
+                // first frame after setup, and after a pause or an unbounded
+                // sleep the framebuffer may have been painted by another
+                // program.
+                lv_obj_invalidate(lv_screen_active());
+                lv_refr_now(nullptr);
+                force_full_refresh = false;
+            }
+
 #if !defined(HAL_PLATFORM_SDL)
             if (options.wake_on_keyboard_input &&
                 keyboard_pending.exchange(false, std::memory_order_acquire))
                 cp0_keyboard_dispatch_pending();
 #endif
+            // Re-check the gate after input dispatch: an input callback may
+            // block and change the gate state, so do not run lv_timer_handler()
+            // without asking the gate again.
+            if (options.update_gate && !check_update_gate(options.update_gate)) {
+                pause_frame();
+                continue;
+            }
+            if (runner_idle.load(std::memory_order_acquire)) {
+                // The panel is off and only input can resume the UI: release
+                // any drawing resource and sleep. Another program may paint
+                // while we sleep, so the next wake needs a full repaint.
+                invoke_before_sleep(options.before_sleep);
+                force_full_refresh = true;
+                wait_for_lvgl();
+                continue;
+            }
             uint32_t milliseconds = lv_timer_handler();
+            invoke_before_sleep(options.before_sleep);
             if (options.should_quit && options.should_quit())
                 break;
-            if (milliseconds == LV_NO_TIMER_READY)
+            if (milliseconds == LV_NO_TIMER_READY) {
+                // Nothing schedules a redraw; the next wake needs a full
+                // repaint because another program may have painted the screen
+                // while this loop slept.
+                force_full_refresh = true;
                 wait_for_lvgl();
-            else
+            } else {
                 wait_for_lvgl(milliseconds);
+            }
         }
 
         return cleanup(true) ? 1 : 0;
