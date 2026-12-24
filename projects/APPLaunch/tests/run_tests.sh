@@ -356,6 +356,13 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     "$(dirname "$0")/../main/ui/model/terminal_unicode.cpp" \
     -o "$build_dir/test_terminal_unicode"
 "$build_dir/test_terminal_unicode"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+    -I"$(dirname "$0")/../../../ext_components/cp0_lvgl/include" \
+    "$test_root/test_st_preedit_layout.cpp" \
+    "$test_root/../main/ui/model/st_preedit_layout.cpp" \
+    "$test_root/../../../ext_components/cp0_lvgl/src/cp0_text_input_preedit.cpp" \
+    -o "$build_dir/test_st_preedit_layout"
+"$build_dir/test_st_preedit_layout"
 python3 "$test_root/test_terminal_shell_contract.py"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     "$test_root/test_terminal_shell.cpp" \
@@ -544,6 +551,40 @@ ${CXX:-g++} -std=c++17 -fno-access-control -pthread \
     "$memo_ui_dir/cp0_lvgl_app_page_assets.o" "$memo_ui_dir/cp0_status_ethernet.o" "$memo_ui_dir/cp0_status_pause.o" \
     "$@" -lm $sdl_libs -o "$memo_ui_dir/test_memo_ui"
 "$memo_ui_dir/test_memo_ui" "$test_root/../APPLaunch/share/font"
+
+# CLI terminal page on the real AppPage shell: inline IME pre-edit over a fake PTY.
+st_preedit_dir="$build_dir/st_preedit_ui"
+mkdir -p "$st_preedit_dir"
+${CXX:-g++} -std=c++17 -fno-access-control -pthread \
+    -DLV_CONF_INCLUDE_SIMPLE -DLV_KCONFIG_IGNORE \
+    -I"$test_root/low_battery_ui" -I"$lvgl_root/.." -I"$lvgl_root" \
+    -I"$repo_root/ext_components/cp0_lvgl/include" \
+    -I"$repo_root/ext_components/cp0_lvgl/src" \
+    -I"$test_root/../main/include" -I"$test_root/../main/ui" \
+    -I"$repo_root/SDK/github_source/eventpp/include" \
+    -I"$repo_root/SDK/components/utilities/include" \
+    $sdl_cflags \
+    "$repo_root/ext_components/cp0_lvgl/src/ui_app_page.cpp" \
+    "$repo_root/ext_components/cp0_lvgl/src/cp0_status_lifecycle.cpp" \
+    "$repo_root/ext_components/cp0_lvgl/src/cp0_font_service.cpp" \
+    "$repo_root/ext_components/cp0_lvgl/src/cp0_filesystem_api.cpp" \
+    "$repo_root/ext_components/cp0_lvgl/src/cp0_posix_filesystem.cpp" \
+    "$repo_root/ext_components/cp0_lvgl/src/cp0_resource_path_policy.cpp" \
+    "$repo_root/ext_components/cp0_lvgl/src/cp0_text_input_preedit.cpp" \
+    "$test_root/../main/ui/model/st_key_encoder.cpp" \
+    "$test_root/../main/ui/model/st_preedit_layout.cpp" \
+    "$test_root/../main/ui/model/terminal_shell.cpp" \
+    "$test_root/../main/ui/model/terminal_unicode.cpp" \
+    "$test_root/../main/ui/page_app/ui_app_st.cpp" \
+    "$test_root/../main/ui/page_app/ui_app_st_parser.cpp" \
+    "$test_root/../main/ui/page_app/ui_app_st_preedit.cpp" \
+    "$test_root/../main/ui/page_app/ui_app_st_renderer.cpp" \
+    "$test_root/../main/ui/page_app/ui_app_st_session.cpp" \
+    "$test_root/../main/ui/page_app/ui_app_st_viewport.cpp" \
+    "$test_root/st_preedit_ui/test_st_preedit_ui.cpp" \
+    "$memo_ui_dir/cp0_lvgl_app_page_assets.o" "$memo_ui_dir/cp0_status_ethernet.o" "$memo_ui_dir/cp0_status_pause.o" \
+    "$@" -lm $sdl_libs -o "$st_preedit_dir/test_st_preedit_ui"
+"$st_preedit_dir/test_st_preedit_ui" "$test_root/../APPLaunch/share/font"
 
 # Carousel titles must not rewrite label->text in place (LVGL dots mode).
 title_clip_dir="$build_dir/title_clip_ui"

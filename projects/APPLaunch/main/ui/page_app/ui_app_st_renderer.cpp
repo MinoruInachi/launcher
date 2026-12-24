@@ -162,6 +162,7 @@ void UISTPage::sync_text_input_context()
         previous_input_context_ = cp0_keyboard_get_input_context();
         text_context_saved_ = true;
         cp0_keyboard_set_input_context(KBD_INPUT_CONTEXT_TEXT);
+        attach_ime_preedit();
     } else if (!want_text) {
         restore_text_input_context();
     }
@@ -169,6 +170,7 @@ void UISTPage::sync_text_input_context()
 
 void UISTPage::restore_text_input_context()
 {
+    detach_ime_preedit();
     if (!text_context_saved_) return;
     cp0_keyboard_set_input_context(previous_input_context_);
     text_context_saved_ = false;
@@ -203,7 +205,7 @@ void UISTPage::detach_renderer_callbacks()
 {
     std::vector<lv_obj_t *> objects = {
         terminal_container_, term_canvas_, scrollbar_track_, scrollbar_thumb_,
-        hscrollbar_track_, hscrollbar_thumb_, cursor_label_, help_overlay_,
+        hscrollbar_track_, hscrollbar_thumb_, cursor_label_, help_overlay_, preedit_box_,
     };
     objects.insert(objects.end(), bottom_labels_.begin(), bottom_labels_.end());
     objects.insert(objects.end(), bottom_indicators_.begin(), bottom_indicators_.end());
@@ -229,6 +231,7 @@ void UISTPage::static_renderer_delete_cb(lv_event_t *event) noexcept
         if (self->hscrollbar_track_ == deleted) self->hscrollbar_track_ = nullptr;
         if (self->hscrollbar_thumb_ == deleted) self->hscrollbar_thumb_ = nullptr;
         if (self->help_overlay_ == deleted) self->help_overlay_ = nullptr;
+        if (self->preedit_box_ == deleted) self->preedit_box_ = nullptr;
         for (lv_obj_t *&label : self->bottom_labels_)
             if (label == deleted) label = nullptr;
         for (lv_obj_t *&indicator : self->bottom_indicators_)
@@ -246,6 +249,7 @@ void UISTPage::static_renderer_delete_cb(lv_event_t *event) noexcept
             self->stop_pty();
             self->term_canvas_ = nullptr;
             self->cursor_label_ = nullptr;
+            self->preedit_box_ = nullptr;
             for (auto &row : self->row_segments_)
                 for (auto &segment : row)
                     segment.label = nullptr;
@@ -262,6 +266,7 @@ void UISTPage::static_renderer_delete_cb(lv_event_t *event) noexcept
             self->hscrollbar_thumb_ = nullptr;
             self->help_overlay_ = nullptr;
             self->cursor_label_ = nullptr;
+            self->preedit_box_ = nullptr;
             self->bottom_labels_.fill(nullptr);
             self->bottom_indicators_.fill(nullptr);
             for (auto &row : self->row_segments_)
@@ -313,6 +318,7 @@ void UISTPage::event_cb(lv_event_t *event)
         hscrollbar_thumb_ = nullptr;
         help_overlay_ = nullptr;
         cursor_label_ = nullptr;
+        preedit_box_ = nullptr;
         bottom_labels_.fill(nullptr);
         bottom_indicators_.fill(nullptr);
         for (auto &row : row_segments_)
@@ -557,6 +563,7 @@ void UISTPage::render_all()
 
 void UISTPage::update_cursor()
 {
+    update_preedit_position(); // the pre-edit follows the cursor
     if (!cursor_label_) return;
     if (scrollback_offset_ > 0) {
         lv_obj_add_flag(cursor_label_, LV_OBJ_FLAG_HIDDEN);
@@ -595,6 +602,7 @@ void UISTPage::show_cursor(bool show)
 {
     if (!cursor_label_) return;
     if (scrollback_offset_ > 0) show = false;
+    if (!preedit_.empty()) show = false; // the pre-edit draws its own caret
     if (big_mode_ &&
         (cursor_.x < viewport_x_ || cursor_.x >= viewport_x_ + visible_cols() ||
          cursor_.y < viewport_y_ || cursor_.y >= viewport_y_ + visible_rows()))
