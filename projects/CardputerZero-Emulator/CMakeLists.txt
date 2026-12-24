@@ -184,6 +184,9 @@ set(CP0_LVGL_APP_COMMON_SRCS
     ${CP0_LVGL}/src/cp0_status_ethernet.c
     ${CP0_LVGL}/src/cp0_status_lifecycle.cpp
     ${CP0_LVGL}/src/cp0_status_pause.c
+    ${CP0_LVGL}/src/cp0_text_input.cpp
+    ${CP0_LVGL}/src/cp0_text_input_keys.cpp
+    ${CP0_LVGL}/src/cp0_text_input_preedit.cpp
     ${CP0_LVGL}/src/ui_app_page.cpp
 )
 
