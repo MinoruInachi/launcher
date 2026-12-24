@@ -22,11 +22,12 @@ TCA8418 キーボード ─▶ cp0_lvgl キーキュー ─▶ keypad_read()
                                               ▼      ▼
                                    ページ（LV_EVENT_KEYBOARD）◀─ CommitString（確定文字）
                                    lv_layer_top() に候補を描画 ◀─ UpdateClientSideUI
-                                   未確定文字は入力欄にインライン表示（cp0::TextInput）
+                                   未確定文字は入力欄にインライン表示（cp0::TextInput、ターミナル）
 ```
 
 - fcitx5 の DBus Frontend（`org.fcitx.Fcitx.InputMethod1` / `InputContext1`）に対して入力コンテキストを1つ作ります。`ClientSideInputPanel`（bit 39）を指定し、候補ウィンドウの描画をクライアント側で引き受けます。
-- 未確定文字（変換中の文字）は、`cp0::TextInput` の入力欄ではカーソル位置にインライン表示します（下線付き、変換中の文節は青背景）。候補一覧は画面下部のパネルに出します。`cp0::TextInput` を使わない入力欄では、従来どおり未確定文字も画面下部のパネルに出します。
+- 未確定文字（変換中の文字）は、`cp0::TextInput` の入力欄（Memo）とターミナル（CLI・Python・`Terminal=true` のアプリ）ではカーソル位置にインライン表示します（下線付き、変換中の文節は青背景）。候補一覧は画面下部のパネルに出します。それ以外の入力欄では、従来どおり未確定文字も画面下部のパネルに出します。
+- ターミナルは文字を格子状に並べて描くため、Memo のように後ろの文字を押し出すことはできません。未確定文字はカーソル位置から後ろのマスに重ねて描き、確定した文字だけをシェルに送ります。右端からはみ出す場合は、左にずらして画面内に収めます。
 - 確定文字は、1文字ずつ `LV_EVENT_KEYBOARD` の `key_item` としてページに渡します（`key_code=0`, `key_state=PRESSED`, `utf8`=1文字, `sym_name="IME_COMMIT"`）。既存のページは `item->utf8` を追記するだけなので、改修は不要です。
 - fcitx5 は `CommitString` を ProcessKeyEvent の応答より先に送ります。クライアントは応答を受け取った直後にシグナルを処理するので、確定文字が後続のキーより後ろにずれることはありません。
 - fcitx5 が起動していない場合は、キーをそのまま通します。fcitx5 が後から起動・再起動した場合も自動で再接続します。
@@ -56,7 +57,8 @@ TCA8418 キーボード ─▶ cp0_lvgl キーキュー ─▶ keypad_read()
 | `projects/APPLaunch/main/ui/settings/settings_wifi_page.cpp` | SSID・パスワード入力中は IME を抑止 |
 | `projects/APPLaunch/main/ui/settings/settings_bluetooth_page.cpp` | ペアリングの PIN・パスキー入力中は IME を抑止（名前変更では IME を使える） |
 | `projects/APPLaunch/main/ui/page_app/ui_app_ssh.cpp` | 接続先フォーム（Host/Port/User）では IME を抑止。ターミナル起動前に入力コンテキストを戻すよう順序を修正（下記） |
-| `projects/APPLaunch/main/ui/page_app/ui_app_st*.{hpp,cpp}` | CLI（ターミナル）はシェル実行中だけ文字入力モードにする |
+| `projects/APPLaunch/main/ui/page_app/ui_app_st*.{hpp,cpp}` | CLI（ターミナル）はシェル実行中だけ文字入力モードにする。未確定文字のインライン表示は `ui_app_st_preedit.cpp` |
+| `projects/APPLaunch/main/ui/model/st_preedit_layout.{hpp,cpp}` | ターミナルのインライン表示の分割・配置計算（純粋関数） |
 | `projects/ZClaw/main/ui/zclaw_input_dialog.{h,cpp}` | チャット以外（API キー、URI、ペアリングコード）の入力中は IME を抑止 |
 | `projects/CardputerZero-Emulator/CMakeLists.txt` | Web/Windows 版エミュレータに空実装を追加 |
 | `projects/APPLaunch/main/ui/settings/settings_page.cpp` | 設定 → Keyboard → Japanese Input |
@@ -67,6 +69,7 @@ TCA8418 キーボード ─▶ cp0_lvgl キーキュー ─▶ keypad_read()
 | `scripts/ime/install_fcitx5_ime.sh` | 実機用セットアップスクリプト |
 | `ext_components/cp0_lvgl/tests/test_ime_util.c`, `test_text_input_keys.cpp`, `test_text_input_preedit.cpp`, `tests/ime/*` | 単体テスト、モック fcitx5、LVGL 結合テスト |
 | `projects/APPLaunch/tests/memo_ui/test_memo_ui.cpp` | Memo（`cp0::TextInput`）を実際の LVGL 上で動かすテスト |
+| `projects/APPLaunch/tests/st_preedit_ui/test_st_preedit_ui.cpp`, `tests/test_st_preedit_layout.cpp` | ターミナルのインライン表示を、実際の LVGL と模擬 PTY で動かすテストと単体テスト |
 | `projects/APPLaunch/tests/bluetooth_ui/test_bluetooth_ui.cpp` | ペアリング入力での IME 抑止の確認 |
 
 ## 実機への組み込み手順
@@ -419,7 +422,8 @@ sh ext_components/cp0_lvgl/tests/ime/run_lvgl_sim.sh <LVGL 9.5 のディレク�
 
 ## 既知の制限
 
-- 未確定文字のインライン表示は、`cp0::TextInput`（または `cp0_ime_set_preedit_handler`）を使う入力欄だけです（今は Memo）。CLI・Python のターミナル、ZClaw のチャットなど、それ以外の入力欄では、未確定文字は画面下部のパネルに表示されます。
+- 未確定文字のインライン表示は、`cp0::TextInput`（または `cp0_ime_set_preedit_handler`）を使う入力欄（Memo）とターミナルだけです。ZClaw のチャットなど、それ以外の入力欄では、未確定文字は画面下部のパネルに表示されます。
+- ターミナルのインライン表示は、カーソルより後ろの文字の上に重ねて描きます（確定するまで、その部分の既存の文字は隠れます）。また、全角文字の幅はターミナルのマス目（2 マス）ではなく、フォントの字幅で描きます。
 - インライン表示の下線は、文節の区切りを描き分けません。変換中の文節は背景色で区別します。
 - `.desktop` から起動される外部アプリは別プロセスです。日本語入力を使うには、そのアプリも `CONFIG_CP0_LVGL_IME_FCITX5=y` でビルドする必要があります（ZClaw は有効化済み）。LaunchWizard は対象外です。
 - 文字入力モード（`KBD_INPUT_CONTEXT_TEXT`）を使わない独自の入力欄では、IME は動きません。

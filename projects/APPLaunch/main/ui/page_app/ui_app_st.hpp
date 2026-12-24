@@ -12,7 +12,9 @@
 #include "../model/st_page_contract.hpp"
 #include "../terminal_help_factory.hpp"
 #include "../model/terminal_unicode.hpp"
+#include "cp0_ime.h"
 #include "cp0_lvgl_app.h"
+#include "cp0_text_input_preedit.hpp"
 #include "input_keys.h"
 #include "keyboard_input.h"
 #include <algorithm>
@@ -188,6 +190,11 @@ private:
     // in KBD_INPUT_CONTEXT_TEXT so the input method (fcitx5) can attach.
     bool text_context_saved_ = false;
     cp0_keyboard_input_context_t previous_input_context_ = KBD_INPUT_CONTEXT_NAVIGATION;
+    // Inline IME pre-edit: drawn over the cells from the cursor on while the
+    // shell has the keyboard; the candidates stay in the IME panel.
+    bool preedit_handler_set_ = false;
+    cp0::TextInputPreedit preedit_;
+    lv_obj_t *preedit_box_ = nullptr;
     bool cursor_blink_visible_ = false;
     bool cursor_visible_mode_ = true;
     bool shift_down_ = false;
@@ -255,6 +262,13 @@ private:
     bool help_visible() const;
     void sync_text_input_context();
     void restore_text_input_context();
+    void attach_ime_preedit();
+    void detach_ime_preedit();
+    static void static_preedit_cb(const cp0_ime_preedit_segment_t *segments, int count, int cursor,
+                                  void *user_data) noexcept;
+    void set_preedit(cp0::TextInputPreedit preedit);
+    void rebuild_preedit_overlay();
+    void update_preedit_position();
     bool renderer_ready() const;
     void bind_events();
     void detach_renderer_callbacks();
