@@ -17,7 +17,7 @@ lvgl=$(CDPATH= cd -- "$1" && pwd)
 conf=$(CDPATH= cd -- "$2" && pwd)
 out=${3:-/tmp/cp0_ime_sim}
 work=${TMPDIR:-/tmp}/cp0_ime_sim_build
-font="$root/../../projects/APPLaunch/APPLaunch/share/font/NotoSansCJK-Regular.ttc"
+font="$root/../../projects/APPLaunch/APPLaunch/share/font/NotoSansCJK-Regular.ttf"
 
 mkdir -p "$work/inc" "$work/lvgl_obj" "$out"
 ln -sfn "$lvgl" "$work/inc/lvgl"
