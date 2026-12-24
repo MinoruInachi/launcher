@@ -323,7 +323,7 @@ public:
     {
         textarea_ = lv_textarea_create(ui_APP_Container);
         // 日本語フォント（外部アプリでは cp0_fonts().get(...)）
-        lv_obj_set_style_text_font(textarea_, launcher_fonts().get("NotoSansCJK-Regular.ttc", 14), 0);
+        lv_obj_set_style_text_font(textarea_, launcher_fonts().get("NotoSansCJK-Regular.ttf", 14), 0);
         cp0::TextInput::style_cursor(textarea_, lv_color_hex(0x58A6FF));
 
         cp0::TextInputOptions options;
